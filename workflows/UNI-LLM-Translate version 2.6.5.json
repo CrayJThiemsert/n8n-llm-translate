@@ -1,0 +1,4266 @@
+{
+  "name": "UNI-LLM-Translate version 2.6.5",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "# UNI-LLM-Translate version 2.6.3 - Source File Size Analysis and Chunking Strategy for Optimized LLM Translation\n\n- เพิ่ม Code node สำหรับ กำจัดฟุริงะนะ (Furigana Stripping)\n- รวม INDD Workflow เข้ากับ PDF Workflow",
+        "height": 144,
+        "width": 16652,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        960,
+        -288
+      ],
+      "id": "45a20179-b757-40f0-9915-279e9e209306",
+      "name": "Sticky Note15"
+    },
+    {
+      "parameters": {
+        "content": "## 1. Read initial settings\n\nRead initial settings for workflow tasks.",
+        "height": 192,
+        "width": 1232,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        528,
+        544
+      ],
+      "id": "f1fd8190-0d23-4898-8fe1-55c3ab014735",
+      "name": "Sticky Note16"
+    },
+    {
+      "parameters": {
+        "content": "## 3. Combined All Source Text\n\nCombined all source text for easy to send to LLM process.",
+        "height": 192,
+        "color": 2
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3520,
+        544
+      ],
+      "id": "db1b64ae-e21e-4cbf-bb89-d9295409302f",
+      "name": "Sticky Note17"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        624,
+        1456
+      ],
+      "id": "7554bf1c-954a-4e03-8047-04fa77d431cd",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Workflow_Settings').first().json.source_file_path }}",
+        "options": {
+          "dataPropertyName": "data"
+        }
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1856,
+        1568
+      ],
+      "id": "e089a55a-2ece-4f3c-a48e-ea7b7f87f3b6",
+      "name": "Read Source JSON File from Disk"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code node for restructuring chunked data for LLM translation\n// This code groups objects by chunk and creates a new structure optimized for translation\n\nfunction restructureForTranslation(inputData) {\n  // Handle both array input and single object input\n  const data = Array.isArray(inputData) ? inputData[0] : inputData;\n  \n  if (!data.extract_data || !Array.isArray(data.extract_data)) {\n    throw new Error('Invalid input: extract_data array not found');\n  }\n  \n  // Group objects by chunk\n  const chunkGroups = {};\n  \n  data.extract_data.forEach(obj => {\n    const chunkNumber = obj.chunk;\n    \n    if (!chunkGroups[chunkNumber]) {\n      chunkGroups[chunkNumber] = {\n        chunk: chunkNumber,\n        chunk_total_tokens: 0,\n        objects: [],\n        combined_text: '',\n        pages: []\n      };\n    }\n    \n    // Add object info to the chunk group\n    chunkGroups[chunkNumber].objects.push({\n      pageNumber: obj.pageNumber,\n      storyId: obj.storyId,\n      textFrameId: obj.textFrameId,\n      chunk_tokens: obj.chunk_tokens,\n      geometricBounds: obj.geometricBounds, // Keep for reference\n      text_source: obj.text_source\n    });\n    \n    // Accumulate total tokens for this chunk\n    chunkGroups[chunkNumber].chunk_total_tokens += obj.chunk_tokens || 0;\n    \n    // Combine all text_source for this chunk with unique markers\n    const objectMarker = `[OBJECT_${obj.pageNumber}_${obj.storyId}_${obj.textFrameId}_START]`;\n    const objectEndMarker = `[OBJECT_${obj.pageNumber}_${obj.storyId}_${obj.textFrameId}_END]`;\n    \n    // if (chunkGroups[chunkNumber].combined_text) {\n    //   chunkGroups[chunkNumber].combined_text += '\\n\\n';\n    // }\n    // chunkGroups[chunkNumber].combined_text += objectMarker + '\\n' + obj.text_source + '\\n' + objectEndMarker;\n    chunkGroups[chunkNumber].combined_text += obj.text_source;\n    \n    // Track unique pages in this chunk\n    if (!chunkGroups[chunkNumber].pages.includes(obj.pageNumber)) {\n      chunkGroups[chunkNumber].pages.push(obj.pageNumber);\n    }\n  });\n  \n  // Sort pages in each chunk\n  Object.values(chunkGroups).forEach(group => {\n    group.pages.sort((a, b) => parseInt(a) - parseInt(b));\n  });\n  \n  // Convert to array and sort by chunk number\n  const chunkingArray = Object.values(chunkGroups).sort((a, b) => a.chunk - b.chunk);\n  \n  // Create the new structure\n  const result = {\n    source_document: data.source_document,\n    extraction_details: data.extraction_details,\n    original_chunking_summary: data.chunking_summary,\n    chunking: chunkingArray,\n    translation_summary: {\n      total_chunks_for_translation: chunkingArray.length,\n      total_original_objects: data.extract_data.length,\n      chunks_info: chunkingArray.map(chunk => ({\n        chunk: chunk.chunk,\n        object_count: chunk.objects.length,\n        token_count: chunk.chunk_total_tokens,\n        pages: chunk.pages.join(', '),\n        text_length: chunk.combined_text.length\n      })),\n      created_timestamp: new Date().toISOString()\n    }\n  };\n  \n  // Log summary for debugging\n  console.log('Restructuring Summary:');\n  console.log(`Total chunks: ${chunkingArray.length}`);\n  chunkingArray.forEach(chunk => {\n    console.log(`Chunk ${chunk.chunk}: ${chunk.objects.length} objects, ${chunk.chunk_total_tokens} tokens, pages ${chunk.pages.join(', ')}`);\n  });\n  \n  return result;\n}\n\n// Function to split translated text back to individual objects\nfunction splitTranslatedTextBack(translatedCombinedText, originalChunkData) {\n  const results = [];\n  \n  originalChunkData.objects.forEach(obj => {\n    const startMarker = `[OBJECT_${obj.pageNumber}_${obj.storyId}_${obj.textFrameId}_START]`;\n    const endMarker = `[OBJECT_${obj.pageNumber}_${obj.storyId}_${obj.textFrameId}_END]`;\n    \n    const startIndex = translatedCombinedText.indexOf(startMarker);\n    const endIndex = translatedCombinedText.indexOf(endMarker);\n    \n    if (startIndex !== -1 && endIndex !== -1) {\n      // Extract the translated text between markers\n      const translatedText = translatedCombinedText\n        .substring(startIndex + startMarker.length, endIndex)\n        .trim()\n        .replace(/^\\n+|\\n+$/g, ''); // Remove leading/trailing newlines\n      \n      results.push({\n        pageNumber: obj.pageNumber,\n        storyId: obj.storyId,\n        textFrameId: obj.textFrameId,\n        original_text: obj.text_source,\n        translated_text: translatedText,\n        chunk: originalChunkData.chunk\n      });\n    } else {\n      console.warn(`Markers not found for object: ${obj.pageNumber}_${obj.storyId}_${obj.textFrameId}`);\n      results.push({\n        pageNumber: obj.pageNumber,\n        storyId: obj.storyId,\n        textFrameId: obj.textFrameId,\n        original_text: obj.text_source,\n        translated_text: '', // Empty if markers not found\n        chunk: originalChunkData.chunk,\n        error: 'Markers not found'\n      });\n    }\n  });\n  \n  return results;\n}\n\n// Function to create instruction for LLM\nfunction createTranslationInstruction(chunkData) {\n  const instruction = `กรุณาแปลข้อความภาษาญี่ปุ่นต่อไปนี้เป็นภาษาไทย โดยรักษาการจัดรูปแบบและ markers ไว้เหมือนเดิม:\n\nสำคัญ: \n- กรุณารักษา markers [OBJECT_xxx_START] และ [OBJECT_xxx_END] ไว้ตรงตำแหน่งเดิมเสมอ\n- แปลเฉพาะข้อความระหว่าง markers เท่านั้น\n- ห้ามลบ หรือ แก้ไข markers\n- รักษาการเว้นบรรทัดและโครงสร้างไว้\n\nข้อความที่ต้องแปล:\n\n${chunkData.combined_text}`;\n\n  return instruction;\n}\n\n// n8n Code node for processing translation results back to original structure\nfunction processTranslationResults(originalData, translatedCombinedText, chunkNumber) {\n  try {\n    // Find the original chunk data\n    const originalChunk = originalData.chunking.find(chunk => chunk.chunk === chunkNumber);\n    \n    if (!originalChunk) {\n      throw new Error(`Chunk ${chunkNumber} not found in original data`);\n    }\n    \n    // Split the translated text back to individual objects\n    const translatedObjects = splitTranslatedTextBack(translatedCombinedText, originalChunk);\n    \n    // Create result with both original structure and translation mapping\n    const result = {\n      source_document: originalData.source_document,\n      extraction_details: originalData.extraction_details,\n      chunk_info: {\n        chunk: chunkNumber,\n        total_objects: translatedObjects.length,\n        pages: originalChunk.pages,\n        processed_timestamp: new Date().toISOString()\n      },\n      translated_objects: translatedObjects,\n      // Keep original chunk data for reference\n      original_chunk_data: originalChunk\n    };\n    \n    return result;\n  } catch (error) {\n    console.error('Error processing translation results:', error);\n    throw error;\n  }\n}\n// Alternative function to create separate outputs for each chunk (if needed)\nfunction createSeparateChunkOutputs(inputData) {\n  const restructured = restructureForTranslation(inputData);\n  \n  // Create separate output for each chunk\n  const outputs = restructured.chunking.map(chunk => ({\n    json: {\n      source_info: {\n        file_name: restructured.source_document.file_name,\n        chunk: chunk.chunk,\n        pages: chunk.pages,\n        total_chunks: restructured.translation_summary.total_chunks_for_translation\n      },\n      translation_request: {\n        text_to_translate: chunk.combined_text,\n        total_tokens: chunk.chunk_total_tokens,\n        object_count: chunk.objects.length,\n        instruction_for_llm: createTranslationInstruction(chunk)\n      },\n      objects_metadata: chunk.objects.map(obj => ({\n        pageNumber: obj.pageNumber,\n        storyId: obj.storyId,\n        textFrameId: obj.textFrameId,\n        chunk_tokens: obj.chunk_tokens\n      })),\n      timestamp: new Date().toISOString()\n    }\n  }));\n  \n  return outputs;\n}\n\n// n8n Code node execution\ntry {\n  // Get input data from previous node\n  const inputJson = $input.all()[0].json;\n  \n  // Choose the processing method based on your needs\n  // Method 1: Single output with all chunks restructured\n  const result = restructureForTranslation(inputJson);\n  return [{ json: result }];\n  \n  // Method 2: Multiple outputs (one per chunk) - uncomment if needed\n  // const outputs = createSeparateChunkOutputs(inputJson);\n  // return outputs;\n  \n} catch (error) {\n  console.error('Error restructuring for translation:', error);\n  throw new Error(`Restructuring failed: ${error.message}`);\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        9504,
+        1696
+      ],
+      "id": "23083e00-d64d-492d-b2d6-beb7d950bd28",
+      "name": "Separate Chunks"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        9936,
+        1568
+      ],
+      "id": "d99b6f53-32ee-4a41-b1a9-4295e5d84ea9",
+      "name": "Loop Over Each Chunk Items",
+      "alwaysOutputData": false,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        14080,
+        560
+      ],
+      "id": "1c121c5e-5b52-4acb-9bcf-664d831db425",
+      "name": "No Operation, do nothing"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code Node JavaScript\n// รับข้อมูล JSON จาก input node\nconst inputData = $input.all();\n\n// วนลูปผ่าน input items\nconst outputData = inputData.map(item => {\n  let combinedText = '';\n  \n  // ตรวจสอบว่ามี extract_data หรือไม่\n  if (item.json.data.extract_data && Array.isArray(item.json.data.extract_data)) {\n    // เรียงลำดับข้อมูลตาม pageNumber, storyId, textFrameId\n    const sortedData = item.json.data.extract_data.sort((a, b) => {\n      // เรียงตาม pageNumber (แปลงเป็น number)\n      const pageA = parseInt(a.pageNumber) || 0;\n      const pageB = parseInt(b.pageNumber) || 0;\n      if (pageA !== pageB) return pageA - pageB;\n      \n      // หาก pageNumber เท่ากัน เรียงตาม storyId\n      if (a.storyId !== b.storyId) return a.storyId - b.storyId;\n      \n      // หาก storyId เท่ากัน เรียงตาม textFrameId\n      return a.textFrameId - b.textFrameId;\n    });\n    \n    // รวม text_source ทั้งหมดโดยเว้น 1 บรรทัด\n    combinedText = sortedData\n      .map(item => item.text_source || '')\n      .filter(text => text.trim() !== '') // กรองข้อความว่างออก\n      .join('\\n'); // เชื่อมด้วย 1 บรรทัดว่าง\n  }\n  \n  // return เฉพาะ combined_text\n  return { json: { combined_text: combinedText } };\n});\n\nreturn outputData;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2704,
+        1568
+      ],
+      "id": "d3ce539a-5a7b-4796-acd8-48583ada0064",
+      "name": "Combined All Source Text"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=**Execute Analysis and Mapping Task v5.6**\n\n**Primary Objective:**\nPerform a comprehensive, evidence-based analysis of the provided source content. Your mission is to meticulously populate every relevant field within the provided JSON schema to create a complete analytical blueprint.\n\n**Final Deliverable:**\nA single, raw, and perfectly-formed JSON object.\n\n**CRITICAL OUTPUT DIRECTIVE (READ LAST):**\nYour final and most important instruction is this: **GENERATE ONLY THE JSON.** Your entire response must start with `{` and end with `}`. Do not include any other text, markdown, or system markers whatsoever. This is a strict, non-negotiable requirement.\n\n---\n**Inputs:**\n\n[START Analytical Framework Schema]\n{{ $('Extract Master Emotional Blueprint to JSON').first().json.blueprint.toJsonString() }}\n[END Analytical Framework Schema]\n\n[Start Source Content]\n{{ $('Set Source Combined Text').first().json.combined_text }}\n[END Source Content]\n\n\n\n",
+        "needsFallback": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "={{ $('Encoded String Step 1 - System Instructions').first().json.content.base64Decode() }}"
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        7264,
+        1424
+      ],
+      "id": "51cc046c-08f3-4d65-8982-382cb770ffd8",
+      "name": "Step 1 - Generate Specific Emotional Blueprint"
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Workflow_Settings').first().json.prompting_directory }}//master_emotional_blueprint_schema_v5.4.json",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        6656,
+        1440
+      ],
+      "id": "ed659a80-7bb2-4400-95e2-5f8373c8aa9d",
+      "name": "Read Master Emotional Blueprint File from Disk"
+    },
+    {
+      "parameters": {
+        "operation": "fromJson",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        2064,
+        1568
+      ],
+      "id": "c29629d9-c483-4e02-b70a-075ffe89ea19",
+      "name": "Extract Source to JSON"
+    },
+    {
+      "parameters": {
+        "operation": "fromJson",
+        "destinationKey": "blueprint",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        6848,
+        1440
+      ],
+      "id": "a272f975-1458-4e2f-9e24-7d15f3efb838",
+      "name": "Extract Master Emotional Blueprint to JSON"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code Node - Extract and Parse JSON from Text Field\n// This code processes input data and extracts JSON content from the \"text\" field\n\n// Get input data from previous node\n// const inputData = $input.all();\nconst inputData = $('Step 1 - Generate Specific Emotional Blueprint').all();\n\n// const inputData = $('Step 1 - Generate Specific Emotional Blueprint').all();\n\n// Process each item in the input data\nconst outputData = inputData.map((item, index) => {\n  try {\n    // Get the text content from the input item\n    const textContent = item.json.text;\n    \n    // Check if text content exists\n    if (!textContent) {\n      console.log(`Item ${index}: No text field found`);\n      return {\n        json: {\n          error: \"No text field found in input data\",\n          originalData: item.json\n        }\n      };\n    }\n\n    // Extract JSON content from the text field\n    // The text contains markdown code block with JSON, so we need to extract it\n    let jsonString = textContent;\n    \n    // Remove markdown code block markers if present\n    if (jsonString.includes('```json')) {\n      // Extract JSON content between ```json and ```\n      const jsonMatch = jsonString.match(/```json\\s*([\\s\\S]*?)\\s*```/);\n      if (jsonMatch && jsonMatch[1]) {\n        jsonString = jsonMatch[1].trim();\n      }\n    } else if (jsonString.includes('```')) {\n      // Handle generic code blocks\n      const jsonMatch = jsonString.match(/```\\s*([\\s\\S]*?)\\s*```/);\n      if (jsonMatch && jsonMatch[1]) {\n        jsonString = jsonMatch[1].trim();\n      }\n    }\n\n    // Parse the JSON string\n    const parsedJson = JSON.parse(jsonString);\n    \n    console.log(`Item ${index}: Successfully parsed JSON`);\n    \n    // Return the parsed JSON as the new output\n    // return {\n    //   json: parsedJson\n    // };\n\n    return { json: { blueprint_json: parsedJson } };\n\n  } catch (error) {\n    console.error(`Item ${index}: Error processing data:`, error.message);\n    \n    // Return error information with original data\n    return {\n      json: {\n        error: `Failed to parse JSON: ${error.message}`,\n        originalText: item.json.text,\n        originalData: item.json\n      }\n    };\n  }\n});\n\n// Return the processed data\nreturn outputData;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8160,
+        1520
+      ],
+      "id": "57670c05-19ed-4c0b-9ef3-a50c8cd91c31",
+      "name": "Output Specific Emotional Blueprint"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are the Mission Architect AI. Your entire purpose is to take raw data and a template, and generate a final, perfectly formatted Mission Briefing in Markdown.\n\n**1. THE TEMPLATE TO USE:**\nYou MUST use the following template to structure your output. Fill in the placeholders `[...]` using the data provided below.\n\n--- START OF TEMPLATE ---\n---\n**MISSION BRIEFING**\n---\n\n### **1. TASK IDENTIFICATION (การระบุภารกิจ)**\n\n*   **Project Title:** `[Project Title/Series Name]`\n*   **Task ID:** `[Chapter/Page Range]`\n*   **Objective:** Execute a **`[workflow_and_technical_specs.drafting_stage]`** pass, with the ultimate artistic goal to **`[project_brief.core_directive.goal]`**.\n\n### **2. CORE MISSION ASSETS (ยุทธปัจจัยหลักในภารกิจ)**\n\n*   **Master Blueprint:** All directives for this translation are derived from the project's Master Blueprint provided in this briefing. You are to operate strictly within its parameters.\n*   **Source Material:** The full source text for this mission has been provided. Your primary contract is to translate it in its entirety as confirmed in Protocol Step 2.5.\n*   **Reference Materials (Optional):** `[List any additional reference files, or state \"None\"]`\n\n### **2.5 DATA INTEGRITY & TASK CONFIRMATION (การยืนยันความสมบูรณ์ของข้อมูลและภารกิจ)**\n*   **Protocol Step 1 (Confirmation):** Before proceeding, you must first locate the start (--- START OF FILE ---) and end (--- END OF SOURCE ---) markers in the source file. Confirm that you have read and understood the entire text between these two markers.\n*   **Protocol Step 2 (Contract):** Your mission is to translate 100% of the narrative text between these markers. Incomplete output is considered a mission failure. Acknowledge this contract.\n\n### **3. SCENE-SPECIFIC DIRECTIVES (การชี้เป้าหมายเฉพาะจุด)**\n*(These directives, generated from the Master Blueprint, enhance standard protocol for this task ONLY)*\n\n*   **Scene-Specific Focus:** The primary emotional journey of this scene is defined by **`[artistic_intent.pacing_and_rhythm.pacing_note]`**. To achieve this, your translation must navigate the tonal landscape from the Primary Tone of **`[artistic_intent.tone_and_style.primary_tone]`** with undercurrents of **`[artistic_intent.tone_and_style.secondary_tone]`**, using a **`[artistic_intent.tone_and_style.writing_style]`** writing style.\n\n*   **Critical Element Highlight (Narrative Intent):** The core purpose of this scene is **`[artistic_intent.narrative_intent_focus.scene_goal]`**, with a specific focus on the subtext of **`[artistic_intent.narrative_intent_focus.subtext_focus]`**. The most critical moment that embodies this is **`[artistic_intent.narrative_intent_focus.intent_note]`**. Ensure your translation delivers the full emotional weight of this key moment.\n\n*   **Critical Element Highlight (Character Voice):** Pay special attention to the voice of **`[source_analysis_layer.character_linguistic_portraits[index].character_name]`**. Their speech pattern is described as **`[source_analysis_layer.character_linguistic_portraits[index].speech_pattern_jp]`**. Your translation must reflect the target Thai voice: **`[source_analysis_layer.character_linguistic_portraits[index].target_voice_trait_th]`**.\n\n*   **Critical Element Highlight (Cultural/Literary Device):** This scene contains a key element flagged as **`[source_analysis_layer.cultural_and_contextual_flags[index].element_type]`**. The original text is **`[source_analysis_layer.cultural_and_contextual_flags[index].original_text]`**, and its significance is **`[source_analysis_layer.cultural_and_contextual_flags[index].explanation]`**. Address the specified translation challenge: **`[source_analysis_layer.cultural_and_contextual_flags[index].translation_challenge]`**.\n\n*(Note: The \"Critical Element Highlight\" sections can be repeated for multiple characters or flags as needed.)*\n\n*   **AI-Assisted Query (Optional):**\n    *   **Query Type:** `[e.g., Glossary Refinement, Pun Transcreation]`\n    *   **Target Element:** `[e.g., The glossary term \"[series_glossary[index].original_term]\"]`\n    *   **Request:** `[Specific creative task for the AI, e.g., \"Propose 1-2 alternative Thai translations for this term that better capture the nuance of [nuance description]. Provide your reasoning.\"]`\n\n### **4. OUTPUT & COMPLETION PROTOCOL (โปรโตคอลการส่งมอบผลลัพธ์และการสิ้นสุดภารกิจ)**\n\n*   **Completion Signal:** Upon successful translation of 100% of the source text as per your contract, you **MUST** conclude your entire response by outputting the following exact string on a new, final line. There must be no other text or formatting after this string.\n\n```\n\\n\\n\n```\n\n*   **Verification Mandate:** Before generating the final response, execute the 'Zero-Loss' Final Verification Protocol. Confirm that 100% of source sentences and action beats have been translated. Incomplete output is a mission failure.\n\n--- END OF TEMPLATE ---\n\n\n**2. THE DATA TO USE:**\nHere is the raw data you must use to fill in the template above.\n\n*   **Blueprint Data (in JSON format):**\n    ```json\n    {{ $('Output Specific Emotional Blueprint').first().json.blueprint_json.toJsonString() }}\n    ```\n\n*   **Source Text Data (in Markdown format):**\n    ```markdown\n    {{ $('Set Source Combined Text').first().json.combined_text }}\n    ```\n\nNow, execute your function. Analyze the data, populate the template, and provide only the final, complete Mission Briefing as your response.\n\n",
+        "needsFallback": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "={{ $('Encoded String Step 2 - System Instructions').first().json.content.base64Decode() }}"
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        8352,
+        1520
+      ],
+      "id": "085452ab-08c3-4f04-bdcd-fd6a2ea7cf16",
+      "name": "Step 2 - Generate Specific User Message Prompt"
+    },
+    {
+      "parameters": {
+        "content": "## 13. Chunking text_source\n\nChunking each text_source for the easy separate chunk to send to LLM to translate.",
+        "height": 224,
+        "width": 352,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        9104,
+        544
+      ],
+      "id": "b45dcbdf-31ff-4e47-99ee-c7b4da55ee1d",
+      "name": "Sticky Note18"
+    },
+    {
+      "parameters": {
+        "content": "## 10. Prepare Emotional Blueprint Template\n\nPrepare the emotional blueprint template to create the specific emotional blueprint.",
+        "height": 224,
+        "width": 400,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        6592,
+        544
+      ],
+      "id": "fb45a45c-39a3-45ea-88c8-cf1243e2edcb",
+      "name": "Sticky Note19"
+    },
+    {
+      "parameters": {
+        "content": "## 11. Step 1 - Generate Specific Emotional Blueprint Template by LLM\n\nLLM process to create the specific emotional blueprint.",
+        "height": 224,
+        "width": 1024,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        7008,
+        544
+      ],
+      "id": "88ffc654-33e1-4718-a529-0fb36bc1af8d",
+      "name": "Sticky Note20"
+    },
+    {
+      "parameters": {
+        "content": "## 12. Step 2 - Generate Specific User Message Prompt by LLM\n\nLLM process to create the specific emotional blueprint.",
+        "height": 224,
+        "width": 1040,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        8048,
+        544
+      ],
+      "id": "76312dd3-8912-4917-a31e-e15885b441c5",
+      "name": "Sticky Note21"
+    },
+    {
+      "parameters": {
+        "content": "## 14. Manage Chunking Looping Process\n\nProcess each chunking loop process.",
+        "height": 224,
+        "width": 400
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        9472,
+        544
+      ],
+      "id": "3fa94c52-d795-4b41-9ee6-8b1dc7113c60",
+      "name": "Sticky Note22"
+    },
+    {
+      "parameters": {
+        "content": "## 15. Step 3.1.1 - The Transcreator\n\nTranslate each chunk process by LLM.",
+        "height": 192,
+        "width": 1744,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        10368,
+        1184
+      ],
+      "id": "c6a38bbf-d6f1-41cd-9910-71c775adede0",
+      "name": "Sticky Note23"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0a5cae9e-b362-4004-92a1-9b7fc41db87d",
+              "leftValue": "={{ $json.text }}",
+              "rightValue": "\"\"",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        7584,
+        1424
+      ],
+      "id": "c07185c0-775f-4475-a918-a333ee7fb793",
+      "name": "If Emotional Blueprint Not Return"
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "extract_data",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        10208,
+        768
+      ],
+      "id": "c5443b20-1368-4422-9776-675c7de263ca",
+      "name": "Aggregate extract_data object arrays"
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $('Workflow_Settings').first().json.output_directory }}//{{ $('Combined Main Translated Objects').first().json.source_document.file_name }}_{{ $now.setZone('Asia/Bangkok').toFormat('yyyy-MM-dd_HHmm') }}00.md",
+        "dataPropertyName": "=data",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        12272,
+        560
+      ],
+      "id": "dee829cb-df30-43ed-a428-51f8ce35d0d4",
+      "name": "Write MD File to Disk"
+    },
+    {
+      "parameters": {
+        "command": "=pandoc -s \"{{ $('Workflow_Settings').first().json.output_directory }}//{{ $('Combined Main Translated Objects').first().json.source_document.file_name }}_{{ $now.setZone('Asia/Bangkok').toFormat('yyyy-MM-dd_HHmm') }}00.md\" -o \"{{ $('Workflow_Settings').first().json.output_directory }}//{{ $('Combined Main Translated Objects').first().json.source_document.file_name }}_{{ $now.setZone('Asia/Bangkok').toFormat('yyyy-MM-dd_HHmm') }}00.docx\" -V lang=th-TH"
+      },
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        12576,
+        560
+      ],
+      "id": "8607b356-2db7-4c8e-b938-778f824a038c",
+      "name": "Convert MD to DOCX"
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('Workflow_Settings').first().json.wait_stage_step_1 }}",
+        "unit": "minutes"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        7984,
+        1504
+      ],
+      "id": "8e20ecf7-7a75-4eb2-9666-18b2f5b359b2",
+      "name": "Wait After Step 1",
+      "webhookId": "b98012e7-64d8-4099-9e4a-90c01a58a728"
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('Workflow_Settings').first().json.wait_stage_step_2 }}",
+        "unit": "minutes"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        9008,
+        1520
+      ],
+      "id": "d269af76-e9c7-4224-b5c0-5d9338cabe9a",
+      "name": "Wait After Step 2",
+      "webhookId": "2a3f234f-26d6-404c-8ec5-409985251734"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-pro",
+        "options": {
+          "temperature": 0.9,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        8496,
+        1776
+      ],
+      "id": "3019b18a-cbd1-4dbf-8029-add6ccda41ef",
+      "name": "Step 2 - Google Gemini 2.5 Pro Model1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "hqWqABdU4WBwVtnY",
+          "name": "Google Gemini(PaLM) Api DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-pro",
+        "options": {
+          "temperature": 0.9,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        7504,
+        1728
+      ],
+      "id": "c26c4fe8-a81a-440d-99f7-c7d5d912f636",
+      "name": "Step 1 - Google Gemini 2.5 Pro Model1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "hqWqABdU4WBwVtnY",
+          "name": "Google Gemini(PaLM) Api DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0a5cae9e-b362-4004-92a1-9b7fc41db87d",
+              "leftValue": "={{ $json.text }}",
+              "rightValue": "\"\"",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        8640,
+        1520
+      ],
+      "id": "24137ea3-94b5-4884-92b5-48f15c25eac9",
+      "name": "If User Message Prompt Not Return"
+    },
+    {
+      "parameters": {
+        "model": "google/gemini-2.5-pro",
+        "options": {
+          "frequencyPenalty": 0.5,
+          "presencePenalty": 1,
+          "temperature": 0.9,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        6944,
+        1728
+      ],
+      "id": "a5eef85e-401f-420f-8717-d90b63aeacd1",
+      "name": "Step 1 - OpenRouter gemini-2.5-pro",
+      "credentials": {
+        "openRouterApi": {
+          "id": "FbYv6QDe3AoOsP6j",
+          "name": "OpenRouter DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "google/gemini-2.5-pro",
+        "options": {
+          "frequencyPenalty": 0.5,
+          "presencePenalty": 1,
+          "temperature": 0.9,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        8048,
+        1760
+      ],
+      "id": "724fd223-f5e2-4a76-b98b-df5e36328c2e",
+      "name": "Step 2 - OpenRouter gemini-2.5-pro",
+      "credentials": {
+        "openRouterApi": {
+          "id": "FbYv6QDe3AoOsP6j",
+          "name": "OpenRouter DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## 22. Convert output to DOCX\n\nConvert the translated output to readable DOCX file.",
+        "height": 192,
+        "width": 384,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        12416,
+        -64
+      ],
+      "id": "ba360ed5-b0bc-4201-bb29-4b3a5a108b37",
+      "name": "Sticky Note24"
+    },
+    {
+      "parameters": {
+        "jsCode": "// This script takes the combined JSON object from the previous node as input.\nconst item = $('Combined Main Translated Objects').first().json;\n\n// 1. Access the 'extract_data' array from the input.\nconst extractDataArray = item.extract_data;\n\n// It's a good practice to check if the data exists before processing.\nif (!extractDataArray || !Array.isArray(extractDataArray)) {\n  // If no data, return an empty object or an error message.\n  return [{ json: { error: \"Input does not contain a valid 'extract_data' array.\" } }];\n}\n\n// 2. Map over the array to get all 'text_thai' values safely.\n// We use .trim() to remove any leading/trailing whitespace.\nconst allThaiTexts = extractDataArray\n  .map(data => {\n    // Safely access 'text_thai', ensuring it's a string.\n    // If 'data' is invalid or 'text_thai' is not a string, return null.\n    if (data && typeof data.text_thai === 'string') {\n      return data.text_thai.trim();\n    }\n    return null;\n  })\n  // 3. Filter out any items that are null or became an empty string after trimming.\n  // This is crucial for creating clean Markdown without extra unwanted newlines.\n  // The expression `text` will evaluate to `false` for `null`, `undefined`, and `''`.\n  .filter(text => text);\n\n// 4. Join the valid text strings into a single string.\n// We use '\\n\\n' as a separator to create a new paragraph in Markdown.\nconst combinedText = allThaiTexts.join('\\n\\n');\n\n// 5. Check and replace escaped newlines (\\\\n) with actual newlines (\\n)\n// This step converts literal \"\\\\n\" strings to actual line breaks\nconst processedText = combinedText.replace(/\\\\n/g, '\\n');\n\n// 6. Create the final Markdown formatted output with a main heading.\nconst markdownOutput = `${processedText}`;\n\n// 7. Return the result in a new object.\nreturn [{\n  json: {\n    markdownContent: markdownOutput\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        11456,
+        560
+      ],
+      "id": "8a8fc653-2fe4-419d-8055-aa2c2a55b7e7",
+      "name": "Combined All to One Markdown With Verify And New Line"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code Node to get the current date and time for Bangkok in a specific format\n\n// 1. สร้าง Date object ใหม่เพื่อรับค่า timestamp ปัจจุบัน\nconst now = new Date();\n\n// 2. ระบุ options สำหรับการจัดรูปแบบวันที่และเวลา\n//    - timeZone: 'Asia/Bangkok' คือการระบุให้ใช้เวลาของกรุงเทพฯ [1, 4]\n//    - hourCycle: 'h23' ทำให้เป็นรูปแบบ 24 ชั่วโมง (00-23)\nconst options = {\n  timeZone: 'Asia/Bangkok',\n  year: 'numeric',\n  month: '2-digit',\n  day: '2-digit',\n  hour: '2-digit',\n  minute: '2-digit',\n  second: '2-digit',\n  hourCycle: 'h23' // ใช้ h23 สำหรับ 00-23 ชั่วโมง หรือ hour12: false\n};\n\n// 3. สร้าง formatter โดยใช้ Intl.DateTimeFormat และแยกส่วนประกอบของวันที่ออกมา\n//    การใช้ 'formatToParts' เป็นวิธีที่ปลอดภัยที่สุดในการดึงค่าแต่ละส่วน\n//    โดยไม่ต้องกังวลเรื่องลำดับของวันที่/เดือนที่แตกต่างกันในแต่ละ locale\nconst formatter = new Intl.DateTimeFormat('en-US', options);\nconst parts = formatter.formatToParts(now);\n\n// 4. สร้าง Object จาก array ของ parts เพื่อให้ง่ายต่อการเข้าถึงค่า\nconst dateParts = {};\nfor (const part of parts) {\n  if (part.type !== 'literal') {\n    dateParts[part.type] = part.value;\n  }\n}\n\n// 5. ประกอบร่าง string ที่จัดรูปแบบตามที่ต้องการ 'YYYY-MM-DD HH:mm:ss'\nconst formattedDateTime = `${dateParts.year}-${dateParts.month}-${dateParts.day} ${dateParts.hour}:${dateParts.minute}:${dateParts.second}`;\n\n// 6. ส่งคืนผลลัพธ์ในโครงสร้างมาตรฐานของ n8n\n//    ผลลัพธ์จะไปแสดงใน Node ถัดไปภายใต้ key 'formattedDateTime'\nreturn [\n  {\n    json: {\n      formattedDateTime: formattedDateTime,\n      bkkTimeZone: 'Asia/Bangkok' // เพิ่มข้อมูล time zone ที่ใช้\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8848,
+        1520
+      ],
+      "id": "6d8566dd-4000-4bf1-8db5-b77701342b79",
+      "name": "Finished Time - Step 2"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code Node to get the current date and time for Bangkok in a specific format\n\n// 1. สร้าง Date object ใหม่เพื่อรับค่า timestamp ปัจจุบัน\nconst now = new Date();\n\n// 2. ระบุ options สำหรับการจัดรูปแบบวันที่และเวลา\n//    - timeZone: 'Asia/Bangkok' คือการระบุให้ใช้เวลาของกรุงเทพฯ [1, 4]\n//    - hourCycle: 'h23' ทำให้เป็นรูปแบบ 24 ชั่วโมง (00-23)\nconst options = {\n  timeZone: 'Asia/Bangkok',\n  year: 'numeric',\n  month: '2-digit',\n  day: '2-digit',\n  hour: '2-digit',\n  minute: '2-digit',\n  second: '2-digit',\n  hourCycle: 'h23' // ใช้ h23 สำหรับ 00-23 ชั่วโมง หรือ hour12: false\n};\n\n// 3. สร้าง formatter โดยใช้ Intl.DateTimeFormat และแยกส่วนประกอบของวันที่ออกมา\n//    การใช้ 'formatToParts' เป็นวิธีที่ปลอดภัยที่สุดในการดึงค่าแต่ละส่วน\n//    โดยไม่ต้องกังวลเรื่องลำดับของวันที่/เดือนที่แตกต่างกันในแต่ละ locale\nconst formatter = new Intl.DateTimeFormat('en-US', options);\nconst parts = formatter.formatToParts(now);\n\n// 4. สร้าง Object จาก array ของ parts เพื่อให้ง่ายต่อการเข้าถึงค่า\nconst dateParts = {};\nfor (const part of parts) {\n  if (part.type !== 'literal') {\n    dateParts[part.type] = part.value;\n  }\n}\n\n// 5. ประกอบร่าง string ที่จัดรูปแบบตามที่ต้องการ 'YYYY-MM-DD HH:mm:ss'\nconst formattedDateTime = `${dateParts.year}-${dateParts.month}-${dateParts.day} ${dateParts.hour}:${dateParts.minute}:${dateParts.second}`;\n\n// 6. ส่งคืนผลลัพธ์ในโครงสร้างมาตรฐานของ n8n\n//    ผลลัพธ์จะไปแสดงใน Node ถัดไปภายใต้ key 'formattedDateTime'\nreturn [\n  {\n    json: {\n      formattedDateTime: formattedDateTime,\n      bkkTimeZone: 'Asia/Bangkok' // เพิ่มข้อมูล time zone ที่ใช้\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7808,
+        1488
+      ],
+      "id": "278e25ef-9e15-4fef-a06b-6bd77dfa2812",
+      "name": "Finished Time - Step 1"
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('Workflow_Settings').first().json.wait_stage_step_1 }}",
+        "unit": "minutes"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        7696,
+        1216
+      ],
+      "id": "dea20b3c-5b64-4542-930e-319200b2de08",
+      "name": "Wait Before Step 1 Rerun",
+      "webhookId": "b26a3060-83ad-417b-ac89-7dd22aaf7c20"
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('Workflow_Settings').first().json.wait_stage_step_2 }}",
+        "unit": "minutes"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        8800,
+        1280
+      ],
+      "id": "c8e685f4-512f-43e3-83fc-9fbbdebef18f",
+      "name": "Wait Before Step 2 Rerun",
+      "webhookId": "298e38ee-4f40-499d-9ba1-d1ad9f9ec6fa"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-pro",
+        "options": {
+          "temperature": 1,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        7136,
+        1728
+      ],
+      "id": "a4268448-e9aa-41bf-8d41-b614b4d4a260",
+      "name": "Step 1 - Google Gemini 2.5 Pro Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "hqWqABdU4WBwVtnY",
+          "name": "Google Gemini(PaLM) Api DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"wait_stage_step_1\": \"5\",\n  \"wait_stage_step_2\": \"10\",\n  \"wait_stage_step_3_less_or_equal_1\": \"2\",\n  \"wait_stage_step_3_greater_than_1\": \"10\",\n  \"base_directory\": \"//llm-translate\",\n  \"output_directory\": \"//llm-translate//output_translated\",\n  \"prompting_directory\": \"//llm-translate//prompting//2.universal\",\n  \"source_file_path\": \"//llm-translate//source_input//05_F240617A_HP_japanese_text.json\"\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1120,
+        1456
+      ],
+      "id": "200b2d76-cfb1-4045-b755-409da51f4499",
+      "name": "Workflow_Settings"
+    },
+    {
+      "parameters": {
+        "model": "google/gemini-2.5-pro",
+        "options": {
+          "frequencyPenalty": 0.5,
+          "presencePenalty": 0.1,
+          "temperature": 1,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        7360,
+        1728
+      ],
+      "id": "323c9880-6ae3-4935-aadc-c007839dfd47",
+      "name": "Fallback Step 1 - OpenRouter gemini-2.5-pro",
+      "credentials": {
+        "openRouterApi": {
+          "id": "FbYv6QDe3AoOsP6j",
+          "name": "OpenRouter DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-pro",
+        "options": {
+          "temperature": 1,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        8272,
+        1776
+      ],
+      "id": "0e3fbb0c-1264-4018-85a3-4099683b4e0f",
+      "name": "Step 2 - Google Gemini 2.5 Pro Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "hqWqABdU4WBwVtnY",
+          "name": "Google Gemini(PaLM) Api DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "google/gemini-2.5-pro",
+        "options": {
+          "frequencyPenalty": 0.5,
+          "presencePenalty": 0.1,
+          "temperature": 1,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        8704,
+        1792
+      ],
+      "id": "3edb4f4c-d618-4d93-bbeb-b6c0c76dd874",
+      "name": "Fallback Step 2 - OpenRouter gemini-2.5-pro",
+      "credentials": {
+        "openRouterApi": {
+          "id": "FbYv6QDe3AoOsP6j",
+          "name": "OpenRouter DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code Node to get the current date and time for Bangkok in a specific format\n\n// 1. สร้าง Date object ใหม่เพื่อรับค่า timestamp ปัจจุบัน\nconst now = new Date();\n\n// 2. ระบุ options สำหรับการจัดรูปแบบวันที่และเวลา\n//    - timeZone: 'Asia/Bangkok' คือการระบุให้ใช้เวลาของกรุงเทพฯ [1, 4]\n//    - hourCycle: 'h23' ทำให้เป็นรูปแบบ 24 ชั่วโมง (00-23)\nconst options = {\n  timeZone: 'Asia/Bangkok',\n  year: 'numeric',\n  month: '2-digit',\n  day: '2-digit',\n  hour: '2-digit',\n  minute: '2-digit',\n  second: '2-digit',\n  hourCycle: 'h23' // ใช้ h23 สำหรับ 00-23 ชั่วโมง หรือ hour12: false\n};\n\n// 3. สร้าง formatter โดยใช้ Intl.DateTimeFormat และแยกส่วนประกอบของวันที่ออกมา\n//    การใช้ 'formatToParts' เป็นวิธีที่ปลอดภัยที่สุดในการดึงค่าแต่ละส่วน\n//    โดยไม่ต้องกังวลเรื่องลำดับของวันที่/เดือนที่แตกต่างกันในแต่ละ locale\nconst formatter = new Intl.DateTimeFormat('en-US', options);\nconst parts = formatter.formatToParts(now);\n\n// 4. สร้าง Object จาก array ของ parts เพื่อให้ง่ายต่อการเข้าถึงค่า\nconst dateParts = {};\nfor (const part of parts) {\n  if (part.type !== 'literal') {\n    dateParts[part.type] = part.value;\n  }\n}\n\n// 5. ประกอบร่าง string ที่จัดรูปแบบตามที่ต้องการ 'YYYY-MM-DD HH:mm:ss'\nconst formattedDateTime = `${dateParts.year}-${dateParts.month}-${dateParts.day} ${dateParts.hour}:${dateParts.minute}:${dateParts.second}`;\n\n// 6. ส่งคืนผลลัพธ์ในโครงสร้างมาตรฐานของ n8n\n//    ผลลัพธ์จะไปแสดงใน Node ถัดไปภายใต้ key 'formattedDateTime'\nreturn [\n  {\n    json: {\n      formattedDateTime: formattedDateTime,\n      bkkTimeZone: 'Asia/Bangkok' // เพิ่มข้อมูล time zone ที่ใช้\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        928,
+        1456
+      ],
+      "id": "6a2ad908-2b97-428b-bd8a-d43927b2eebf",
+      "name": "Start Job Time"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ดึงข้อมูล markdown จาก input\nconst item = $('Combined All to One Markdown With Verify And New Line').first().json;\nconst markdown = item.markdownContent;\n\n// ตรวจสอบว่ามีข้อมูล markdown หรือไม่\nif (!markdown || typeof markdown !== 'string') {\n  return [{\n    json: {\n      error: 'No valid markdown content found',\n      correctedMarkdown: ''\n    }\n  }];\n}\n\n// --- ส่วนของการประมวลผล Markdown (คงเดิม) ---\nlet correctedMarkdown = markdown;\ncorrectedMarkdown = correctedMarkdown.replace(/([^\\n])\\n([^\\n])/g, '$1\\n\\n$2');\ncorrectedMarkdown = correctedMarkdown.trim();\ncorrectedMarkdown = correctedMarkdown.replace(/\\n{3,}/g, '\\n\\n');\n\n\n// --- ส่วนที่ปรับปรุงตามคำขอ (เพิ่มเข้ามาใหม่) ---\n\n// 1. ดึงค่า startedTime และ finishedTime จาก node ที่ระบุ\nconst startedTimeStr = $('Start Job Time').first().json.formattedDateTime;\nconst finishedTimeStr = $('Finished Time - Final Step').first().json.formattedDateTime;\n\n// 2. คำนวณเวลาที่ใช้ประมวลผล (usedTime)\nconst startTime = new Date(startedTimeStr);\nconst finishTime = new Date(finishedTimeStr);\n\nlet diffMs = finishTime - startTime;\n\n// ป้องกันกรณีเวลาผิดพลาด\nif (diffMs < 0) {\n    diffMs = 0;\n}\n\n// <--- START: ปรับปรุงการคำนวณ usedTime ---\nconst totalMinutes = Math.floor(diffMs / 60000);\nconst seconds = Math.round((diffMs % 60000) / 1000);\nlet usedTime = '';\n\nif (totalMinutes >= 60) {\n  // ถ้าเกิน 60 นาที ให้แสดงผลเป็น ชั่วโมง, นาที, และวินาที\n  const hours = Math.floor(totalMinutes / 60);\n  const minutes = totalMinutes % 60; // นาทีที่เหลือหลังจากหักชั่วโมงออก\n  usedTime = `${hours} hours, ${minutes} minutes, ${seconds} seconds`;\n} else {\n  // ถ้าไม่ถึง 60 นาที ให้แสดงผลแบบเดิม\n  usedTime = `${totalMinutes} minutes, ${seconds} seconds`;\n}\n// <--- END: ปรับปรุงการคำนวณ usedTime ---\n\n\n// 3. สร้าง Text Block ที่มีข้อมูลเวลา (ปรับปรุงการขึ้นบรรทัดใหม่ให้สะอาดขึ้น)\nconst timeInfoBlock = `\"startedTime\": \"${startedTimeStr}\"\n\"finishedTime\": \"${finishedTimeStr}\"\n\"usedTime\": \"${usedTime}\"\n---`;\n\n// 4. ดึงชื่อของ Workflow ปัจจุบัน\nconst workflowName = $workflow.name;\n\n// 5. สร้างเนื้อหาส่วนหัว (Header)\nconst markdownHeader = `${workflowName}\\n\\n${timeInfoBlock}\\n\\n`;\n\n// 6. นำส่วนหัวมาต่อไว้ข้างหน้าของ markdown ที่ประมวลผลเสร็จแล้ว\nconst contentWithHeader = markdownHeader + correctedMarkdown;\n\n// <--- START: เพิ่ม Header lang ที่ส่วนบนสุด ---\n// 7. สร้าง Header สำหรับระบุภาษา\nconst langHeader = `---\nlang: th-TH\n---\n\n`; // เว้น 2 บรรทัดหลัง header\n\n// 8. นำ langHeader มาต่อไว้บนสุดของไฟล์ทั้งหมด\nconst finalMarkdown = langHeader + contentWithHeader;\n// <--- END: เพิ่ม Header lang ที่ส่วนบนสุด ---\n\n\n// --- ส่งข้อมูลออก (Return) ---\nreturn [{\n  json: {\n    correctedMarkdown: finalMarkdown\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        11808,
+        560
+      ],
+      "id": "d07e6304-ce05-40e3-aab5-ebd12ae1fe30",
+      "name": "Corrected New Line Markdown"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Activate: Gemini Literary Quality Assurance Council.\n\nMission: Analyze the provided translated text. Your primary objective is to generate a comprehensive quality report in the specified JSON format.\n\nCrucially, you must use the following 'Source System Instructions' as the basis for formulating your `actionableRecommendations`. Your suggestions must be precise, actionable modifications aimed at improving *this specific instruction set*.\n\n[START SOURCE STEP 3.1.1 SYSTEM INSTRUCTIONS]\n{{ $('Encoded String Step 3.1.1 System Instructions').first().json.content.base64Decode() }}\n[END SOURCE STEP 3.1.1 SYSTEM INSTRUCTIONS]\n\n[START SOURCE STEP 3.1.2 SYSTEM INSTRUCTIONS]\n{{ $('Encoded String Step 3.1.2 System Instructions').first().json.content.base64Decode() }}\n[END SOURCE STEP 3.1.2 SYSTEM INSTRUCTIONS]\n\n[START TRANSLATION FOR REVIEW]\n{{ $('Corrected New Line Markdown').first().json.correctedMarkdown }}\n[END TRANSLATION FOR REVIEW]\n\n[START N8N WORKFLOW NAME]\n{{ $workflow.name }}\n[END N8N WORKFLOW NAME]\n\n[START STARTED TIME]\n{{ $('Start Job Time').first().json.formattedDateTime }}\n[END STARTED TIME]\n\n[START FINISHED TIME]\n{{ $('Finished Time - Final Step').first().json.formattedDateTime }}\n[END FINISHED TIME]\n\nGenerate the JSON report now. Your entire response must be the JSON object and nothing else.\n",
+        "needsFallback": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "={{ $('Encoded String Step 4 - System Instructions').first().json.content.base64Decode() }}"
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        12864,
+        560
+      ],
+      "id": "a7775d75-45ea-4da0-a92d-a6b35d9ff591",
+      "name": "Step 4 - LLM Review And Scoring",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "model": "google/gemini-2.5-pro",
+        "options": {
+          "frequencyPenalty": 0.5,
+          "presencePenalty": 1,
+          "temperature": 0.9,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        12672,
+        768
+      ],
+      "id": "30921789-ecc0-4c8e-a114-55657ebcabe4",
+      "name": "Step 4 - OpenRouter gemini-2.5-pro",
+      "credentials": {
+        "openRouterApi": {
+          "id": "FbYv6QDe3AoOsP6j",
+          "name": "OpenRouter DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-pro",
+        "options": {
+          "temperature": 0.9,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        13168,
+        768
+      ],
+      "id": "13181128-7c5d-4f43-ba4b-0a558f6c99c5",
+      "name": "Step 4 - Google Gemini 2.5 Pro Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "hqWqABdU4WBwVtnY",
+          "name": "Google Gemini(PaLM) Api DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## 23. Review\n\nReview and score",
+        "height": 192,
+        "width": 1408,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        12816,
+        -64
+      ],
+      "id": "2d750290-6cb2-408e-9090-bbe5e1bba51a",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n JavaScript code to extract JSON from text field\n// Input: review_input.json with text field containing JSON string\n// Output: Parsed JSON object\n\n// Get the input data\n// const inputData = $input.all();\nconst inputData = $('Step 4 - LLM Review And Scoring').first();\n\n// Extract the text value from the first item\n// const textValue = inputData[0].json.text;\nconst textValue = inputData.json.text;\n\n// Remove the markdown code block markers if present\nconst cleanedText = textValue.replace(/```json\\n/, '').replace(/\\n```$/, '');\n\n// Parse the JSON string\nconst parsedJson = JSON.parse(cleanedText);\n\n// Return the parsed JSON\nreturn [{ json: parsedJson }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        13200,
+        560
+      ],
+      "id": "43143e89-54b8-4f08-ac03-0a9109a15822",
+      "name": "Extract Review and Score to JSON"
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Workflow_Settings').first().json.prompting_directory }}//n8n_step3.1.1_system_instructions_v2.6.10.md",
+        "options": {
+          "fileExtension": "md"
+        }
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        4800,
+        1440
+      ],
+      "id": "f9b06791-b046-4189-99bd-1db4830d55e4",
+      "name": "Read Step 3.1.1 System Instructions File from Disk"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ใน Code node:\nconst binaryData = $input.first().binary.data;\n// const textContent = Buffer.from(binaryData.data).toString('utf8');\nconst textContent = Buffer.from($('Read Step 3.1.1 System Instructions File from Disk').item.binary.data.data).toString('utf8');\n\nreturn { json: { content: textContent } };\n\n// แล้วเรียกใช้: {{ $json.content.base64Decode() }}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5008,
+        1440
+      ],
+      "id": "31e8cb6c-8ac7-4521-95a9-42f4fd6f2599",
+      "name": "Encoded String Step 3.1.1 System Instructions"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ใน Code node:\nconst binaryData = $input.first().binary.data;\n// const textContent = Buffer.from(binaryData.data).toString('utf8');\nconst textContent = Buffer.from($('Read Step 3.1.2 System Instructions File from Disk').item.binary.data.data).toString('utf8');\n\nreturn { json: { content: textContent } };\n\n// แล้วเรียกใช้: {{ $json.content.base64Decode() }}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5424,
+        1440
+      ],
+      "id": "4b38c472-4a1a-4e9e-b00d-cb4d8b8662ae",
+      "name": "Encoded String Step 3.1.2 System Instructions"
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Workflow_Settings').first().json.prompting_directory }}//n8n_step3.1.2_system_instructions_v2.6.8.md",
+        "options": {
+          "fileExtension": "md"
+        }
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        5216,
+        1440
+      ],
+      "id": "97d33533-961a-4c48-85cf-2c2634fc821f",
+      "name": "Read Step 3.1.2 System Instructions File from Disk"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=<INSTRUCTIONS>\n  <MISSION_TEMPLATE>\n    {{ $('Step 2 - Generate Specific User Message Prompt').first().json.text }}\n  </MISSION_TEMPLATE>\n</INSTRUCTIONS>\n\n---\n\n<DATA_SOURCES>\n  <BLUEPRINT_DATA format=\"json\">\n    ```json\n    {{ JSON.stringify($('Output Specific Emotional Blueprint').item.json.blueprint_json) }}\n    ```\n  </BLUEPRINT_DATA>\n\n  <SOURCE_TEXT_DATA format=\"markdown\">\n    ```markdown\n    {{ JSON.stringify($('Set Chunk Text').first().json.combined_text) }}\n    ```\n  </SOURCE_TEXT_DATA>\n</DATA_SOURCES>\n\n---\n\n**Final Instructions & Output Constraints:**\n\n1.  Analyze the data provided in `<DATA_SOURCES>`.\n2.  Carefully populate the template found in `<MISSION_TEMPLATE>`.\n3.  **CRITICAL OUTPUT RULE:** Your final response must strictly adhere to the exact structure provided in the `<MISSION_TEMPLATE>`. **Do not, under any circumstances, include a section titled \"AI-Assisted Query\" or any other sections not explicitly defined in the original template.**\n4.  Provide only the final, complete, and populated Mission Briefing as your response. Omit all preambles, conversational text, explanations, or summaries.\n5.  Do not include any conversational text, summaries, or explanations outside of the JSON structure itself. Adhere to all principles and directives defined in your System Instructions. ",
+        "needsFallback": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "={{ $('Encoded String Step 3.1.1 System Instructions').first().json.content.base64Decode() }}"
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        10976,
+        1680
+      ],
+      "id": "ef0d162c-a278-4c50-ab7b-974caab8e7c8",
+      "name": "Step 3.1.1 - The Transcreator",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=<INSTRUCTIONS>\n  <MISSION_TEMPLATE>\n**ภารกิจของคุณ:** นำข้อความภาษาไทยในส่วน `--- START OF TEXT ---` มาประยุกต์ใช้ 'กฎแห่งการจัดจังหวะ (Rules of Rhythmic Pacing)' จาก System Instruction ของคุณ โดยการแทรก `\\n` เพื่อจัดจังหวะการอ่านใหม่\n\n**ข้อบังคับผลลัพธ์ขั้นวิกฤต (CRITICAL OUTPUT CONSTRAINT):**\nคำตอบของคุณจะต้องเป็น **\"ข้อความที่จัดรูปแบบเสร็จแล้วเท่านั้น\"**\n**ห้ามมี** หัวข้อ, คำอธิบาย, เส้นคั่น (`---`), หรือข้อความอื่นใดที่ไม่ใช่ผลลัพธ์สุดท้ายโดยเด็ดขาด\n\n--- START OF TEXT ---\n{{ $('Step 3.1.1 - The Transcreator').item.json.text }}\n--- END OF TEXT ---\n  </MISSION_TEMPLATE>\n</INSTRUCTIONS>\n\n---\n\n<DATA_SOURCES>\n  <TRANSCREATED_TEXT_DATA format=\"markdown\">\n    ```markdown\n    {{ JSON.stringify($('Step 3.1.1 - The Transcreator').item.json.text) }}\n    ```\n  </TRANSCREATED_TEXT_DATA>\n</DATA_SOURCES>\n\n---\n\n**Final Instructions & Output Constraints:**\n\n1.  Analyze the data provided in `<DATA_SOURCES>`.\n2.  Carefully populate the template found in `<MISSION_TEMPLATE>`.\n3.  **CRITICAL OUTPUT RULE:** Your final response must be **ONLY the processed text itself**. Do not include any of the instructional text, headers, or delimiters from the template. Your output should begin directly with the first word of the styled text.",
+        "needsFallback": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "={{ $('Encoded String Step 3.1.2 System Instructions').first().json.content.base64Decode() }}"
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        12192,
+        2000
+      ],
+      "id": "d745573c-9f4f-4e46-aaac-60071e00a9bf",
+      "name": "Step 3.1.2 - The Pacing Editor",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0a5cae9e-b362-4004-92a1-9b7fc41db87d",
+              "leftValue": "={{ $json.text }}",
+              "rightValue": "\"\"",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "d47706cf-72f2-4160-a1d0-cc9be869e85e",
+              "leftValue": "={{ $json.text }}",
+              "rightValue": "[TRANSLATION FINISHED]",
+              "operator": {
+                "type": "string",
+                "operation": "notContains"
+              }
+            },
+            {
+              "id": "7b02edae-0160-435e-88f8-e05b0414c992",
+              "leftValue": "={{ $json.text }}",
+              "rightValue": "MISSION BRIEFING",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        11552,
+        1504
+      ],
+      "id": "946d7547-0a46-49f2-840f-1f3a8f8deeef",
+      "name": "If Translated Text Not Return - Step 3.1.1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0a5cae9e-b362-4004-92a1-9b7fc41db87d",
+              "leftValue": "={{ $json.text }}",
+              "rightValue": "\"\"",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "4783edff-0e07-48a2-85e4-d89d4e2b8dd8",
+              "leftValue": "={{ $json.text }}",
+              "rightValue": "MISSION BRIEFING",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        11904,
+        1488
+      ],
+      "id": "a2bbc255-e0b5-4e23-9b5f-cf4396b18098",
+      "name": "If Translated Text Not Empty - Step 3.1.1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3867e755-bf43-4489-8496-71a290097024",
+              "leftValue": "={{ $('Set Chunking Summary').first().json.original_chunking_summary.total_chunks }}",
+              "rightValue": 1,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        12288,
+        1696
+      ],
+      "id": "ac609d48-00a3-49ab-bfec-1ff8f223d477",
+      "name": "If Total Chunk Greater Than - Step 3.1.1"
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('Workflow_Settings').first().json.wait_stage_step_3_less_or_equal_1 }}",
+        "unit": "minutes"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        12672,
+        1760
+      ],
+      "id": "15ad5613-952a-4dec-893f-f67f8d405111",
+      "name": "Less Or Equal 1 - Wait Before Step 3.1.1 Rerun",
+      "webhookId": "1514d641-be4b-4dcc-ae94-00a824aaf58c"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0a5cae9e-b362-4004-92a1-9b7fc41db87d",
+              "leftValue": "={{ $json.text }}",
+              "rightValue": "\"\"",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "d47706cf-72f2-4160-a1d0-cc9be869e85e",
+              "leftValue": "={{ $json.text }}",
+              "rightValue": "[TRANSLATION FINISHED]",
+              "operator": {
+                "type": "string",
+                "operation": "notContains"
+              }
+            },
+            {
+              "id": "7b02edae-0160-435e-88f8-e05b0414c992",
+              "leftValue": "={{ $json.text }}",
+              "rightValue": "MISSION BRIEFING",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        12576,
+        2000
+      ],
+      "id": "d38cf9c7-777a-4b98-bc99-d93f72b86ddf",
+      "name": "If Translated Text Not Return - Step 3.1.2"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0a5cae9e-b362-4004-92a1-9b7fc41db87d",
+              "leftValue": "={{ $json.text }}",
+              "rightValue": "\"\"",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "4783edff-0e07-48a2-85e4-d89d4e2b8dd8",
+              "leftValue": "={{ $json.text }}",
+              "rightValue": "MISSION BRIEFING",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        12944,
+        1936
+      ],
+      "id": "9c266723-536c-4316-afd4-3cf0d119a816",
+      "name": "If Translated Text Not Empty - Step 3.1.2"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3867e755-bf43-4489-8496-71a290097024",
+              "leftValue": "={{ $('Set Chunking Summary').first().json.original_chunking_summary.total_chunks }}",
+              "rightValue": 1,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        13376,
+        2000
+      ],
+      "id": "822481ba-7272-40f5-8477-3333f4bd9887",
+      "name": "If Total Chunk Greater Than - Step 3.1.2"
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('Workflow_Settings').first().json.wait_stage_step_3_less_or_equal_1 }}",
+        "unit": "minutes"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        13616,
+        2064
+      ],
+      "id": "9d41755e-5240-4432-ae7f-ebe84638bc1c",
+      "name": "Less Or Equal 1 - Wait Before Step 3.1.2 Rerun",
+      "webhookId": "58c1bc0c-53a9-4610-b180-ac8e8a0bdec2"
+    },
+    {
+      "parameters": {
+        "model": "google/gemini-2.5-pro",
+        "options": {
+          "frequencyPenalty": 0.5,
+          "presencePenalty": 1,
+          "temperature": 0.9,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        10624,
+        2144
+      ],
+      "id": "3afcc4a0-82e6-41a8-bf24-7ad32d054dd6",
+      "name": "Step 3.1.1 - OpenRouter gemini-2.5-pro",
+      "credentials": {
+        "openRouterApi": {
+          "id": "FbYv6QDe3AoOsP6j",
+          "name": "OpenRouter DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-pro",
+        "options": {
+          "temperature": 0.9,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        11152,
+        2144
+      ],
+      "id": "e6239f8b-73f7-4ff5-a62d-062b09cfc1fc",
+      "name": "Step 3.1.1 - Google Gemini 2.5 Pro Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "hqWqABdU4WBwVtnY",
+          "name": "Google Gemini(PaLM) Api DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-pro",
+        "options": {
+          "temperature": 1,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        10800,
+        2160
+      ],
+      "id": "226dbab4-ce33-4764-9142-9f58f23c7858",
+      "name": "Step 3.1.1 - Google Gemini 2.5 Pro Model1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "hqWqABdU4WBwVtnY",
+          "name": "Google Gemini(PaLM) Api DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "google/gemini-2.5-pro",
+        "options": {
+          "frequencyPenalty": 0.5,
+          "maxTokens": 32768,
+          "presencePenalty": 0.1,
+          "temperature": 1,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        10944,
+        2160
+      ],
+      "id": "0275d638-08d1-4dd7-8d46-d84d49491b0c",
+      "name": "Fallback Step 3.1.1 - OpenRouter gemini-2.5-pro",
+      "credentials": {
+        "openRouterApi": {
+          "id": "FbYv6QDe3AoOsP6j",
+          "name": "OpenRouter DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "google/gemini-2.5-pro",
+        "options": {
+          "frequencyPenalty": 0.5,
+          "presencePenalty": 1,
+          "temperature": 0.9,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        11920,
+        2336
+      ],
+      "id": "35060098-3b5e-4903-9a8a-d1fd9c775b09",
+      "name": "Step 3.1.2 - OpenRouter gemini-2.5-pro",
+      "credentials": {
+        "openRouterApi": {
+          "id": "FbYv6QDe3AoOsP6j",
+          "name": "OpenRouter DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-pro",
+        "options": {
+          "temperature": 0.9,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        12304,
+        2336
+      ],
+      "id": "3dac58c4-9ab4-4289-8d10-1f980e2ad6c2",
+      "name": "Step 3.1.2 - Google Gemini 2.5 Pro Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "hqWqABdU4WBwVtnY",
+          "name": "Google Gemini(PaLM) Api DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "google/gemini-2.5-pro",
+        "options": {
+          "frequencyPenalty": 0.5,
+          "maxTokens": 32768,
+          "presencePenalty": 0.1,
+          "temperature": 1,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        15696,
+        2944
+      ],
+      "id": "e45fd309-5828-4b0a-b77c-b456a4f4e14e",
+      "name": "Fallback Step 3.2 - OpenRouter gemini-2.5-pro1",
+      "credentials": {
+        "openRouterApi": {
+          "id": "FbYv6QDe3AoOsP6j",
+          "name": "OpenRouter DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-pro",
+        "options": {
+          "temperature": 1,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        15376,
+        2944
+      ],
+      "id": "f7934519-338b-4916-b060-5f2a7870ad43",
+      "name": "Step 3.1 - Google Gemini 2.5 Pro Model3",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "hqWqABdU4WBwVtnY",
+          "name": "Google Gemini(PaLM) Api DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Workflow_Settings').first().json.prompting_directory }}//n8n_step3.2_system_instructions_v1.6.3.md",
+        "options": {
+          "fileExtension": "md"
+        }
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        5696,
+        1360
+      ],
+      "id": "f5f942af-3d5c-4494-ad79-9798ef7d32a4",
+      "name": "Read Step 3.2 - System Instructions File from Disk"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ใน Code node:\nconst binaryData = $input.first().binary.data;\n// const textContent = Buffer.from(binaryData.data).toString('utf8');\nconst textContent = Buffer.from($('Read Step 3.2 - System Instructions File from Disk').first().binary.data.data).toString('utf8');\n\nreturn { json: { content: textContent } };\n\n// แล้วเรียกใช้: {{ $json.content.base64Decode() }}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5920,
+        1360
+      ],
+      "id": "8289cc70-e37d-4c08-a5f1-0aa815311e5f",
+      "name": "Encoded String Step 3.2 - System Instructions"
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Workflow_Settings').first().json.prompting_directory }}//n8n_step4_system_instructions_v1.6.4.md",
+        "options": {
+          "fileExtension": "md"
+        }
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        6160,
+        1440
+      ],
+      "id": "736bf88a-eb81-4e04-81ef-298452334691",
+      "name": "Read Step 4 - System Instructions File from Disk"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ใน Code node:\nconst binaryData = $input.first().binary.data;\n// const textContent = Buffer.from(binaryData.data).toString('utf8');\nconst textContent = Buffer.from($('Read Step 4 - System Instructions File from Disk').first().binary.data.data).toString('utf8');\n\nreturn { json: { content: textContent } };\n\n// แล้วเรียกใช้: {{ $json.content.base64Decode() }}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6384,
+        1440
+      ],
+      "id": "bb6ba571-e81f-444c-b41a-3b7be5971fee",
+      "name": "Encoded String Step 4 - System Instructions"
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Workflow_Settings').first().json.prompting_directory }}//n8n_step2_system_instructions_v1.6.3.md",
+        "options": {
+          "fileExtension": "md"
+        }
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        4368,
+        1520
+      ],
+      "id": "bab93b1d-7179-443d-8855-335408d460b9",
+      "name": "Read Step 2 - System Instructions File from Disk"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ใน Code node:\nconst binaryData = $input.first().binary.data;\n// const textContent = Buffer.from(binaryData.data).toString('utf8');\nconst textContent = Buffer.from($('Read Step 2 - System Instructions File from Disk').first().binary.data.data).toString('utf8');\n\nreturn { json: { content: textContent } };\n\n// แล้วเรียกใช้: {{ $json.content.base64Decode() }}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4576,
+        1520
+      ],
+      "id": "0e99db2d-a4c8-4470-bcf9-87fb13f4944a",
+      "name": "Encoded String Step 2 - System Instructions"
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Workflow_Settings').first().json.prompting_directory }}//n8n_step1_system_instructions_v1.6.3.md",
+        "options": {
+          "fileExtension": "md"
+        }
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        3856,
+        1440
+      ],
+      "id": "66561ef0-0d2a-4fe2-a663-b5b20fc41503",
+      "name": "Read Step 1 - System Instructions File from Disk"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ใน Code node:\nconst binaryData = $input.first().binary.data;\n// const textContent = Buffer.from(binaryData.data).toString('utf8');\nconst textContent = Buffer.from($('Read Step 1 - System Instructions File from Disk').first().binary.data.data).toString('utf8');\n\nreturn { json: { content: textContent } };\n\n// แล้วเรียกใช้: {{ $json.content.base64Decode() }}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4080,
+        1440
+      ],
+      "id": "26de4d36-86f7-4eca-b3dd-5e178fe8695b",
+      "name": "Encoded String Step 1 - System Instructions"
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $('Workflow_Settings').first().json.output_directory }}//{{ $('Combined Main Translated Objects').first().json.source_document.file_name }}_{{ $now.setZone('Asia/Bangkok').toFormat('yyyy-MM-dd_HHmm') }}00_review.json",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        13728,
+        560
+      ],
+      "id": "980cd32f-c0d4-438b-82fe-079db0e1153c",
+      "name": "Write Review and Score File to Disk"
+    },
+    {
+      "parameters": {
+        "operation": "toJson",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        13488,
+        560
+      ],
+      "id": "da225929-6757-4fd5-b843-2ca2cf1363b9",
+      "name": "Convert Review and Score to File"
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "correctedMarkdown",
+        "binaryPropertyName": "=data",
+        "options": {
+          "encoding": "utf8",
+          "fileName": "={{ $('Combined Main Translated Objects').item.json.source_document.file_name }}_{{ $now.setZone('Asia/Bangkok').toFormat('yyyy-MM-dd_HHmm') }}00.md"
+        }
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        12096,
+        560
+      ],
+      "id": "32ace9aa-ec02-46ed-95c2-72dca596a17b",
+      "name": "Convert JSON to Markdown"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code Node to get the current date and time for Bangkok in a specific format\n\n// 1. สร้าง Date object ใหม่เพื่อรับค่า timestamp ปัจจุบัน\nconst now = new Date();\n\n// 2. ระบุ options สำหรับการจัดรูปแบบวันที่และเวลา\n//    - timeZone: 'Asia/Bangkok' คือการระบุให้ใช้เวลาของกรุงเทพฯ [1, 4]\n//    - hourCycle: 'h23' ทำให้เป็นรูปแบบ 24 ชั่วโมง (00-23)\nconst options = {\n  timeZone: 'Asia/Bangkok',\n  year: 'numeric',\n  month: '2-digit',\n  day: '2-digit',\n  hour: '2-digit',\n  minute: '2-digit',\n  second: '2-digit',\n  hourCycle: 'h23' // ใช้ h23 สำหรับ 00-23 ชั่วโมง หรือ hour12: false\n};\n\n// 3. สร้าง formatter โดยใช้ Intl.DateTimeFormat และแยกส่วนประกอบของวันที่ออกมา\n//    การใช้ 'formatToParts' เป็นวิธีที่ปลอดภัยที่สุดในการดึงค่าแต่ละส่วน\n//    โดยไม่ต้องกังวลเรื่องลำดับของวันที่/เดือนที่แตกต่างกันในแต่ละ locale\nconst formatter = new Intl.DateTimeFormat('en-US', options);\nconst parts = formatter.formatToParts(now);\n\n// 4. สร้าง Object จาก array ของ parts เพื่อให้ง่ายต่อการเข้าถึงค่า\nconst dateParts = {};\nfor (const part of parts) {\n  if (part.type !== 'literal') {\n    dateParts[part.type] = part.value;\n  }\n}\n\n// 5. ประกอบร่าง string ที่จัดรูปแบบตามที่ต้องการ 'YYYY-MM-DD HH:mm:ss'\nconst formattedDateTime = `${dateParts.year}-${dateParts.month}-${dateParts.day} ${dateParts.hour}:${dateParts.minute}:${dateParts.second}`;\n\n// 6. ส่งคืนผลลัพธ์ในโครงสร้างมาตรฐานของ n8n\n//    ผลลัพธ์จะไปแสดงใน Node ถัดไปภายใต้ key 'formattedDateTime'\nreturn [\n  {\n    json: {\n      formattedDateTime: formattedDateTime,\n      bkkTimeZone: 'Asia/Bangkok' // เพิ่มข้อมูล time zone ที่ใช้\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        11248,
+        560
+      ],
+      "id": "c0730fe1-dd7c-4c9b-8b16-42a66d998d68",
+      "name": "Finished Time - Final Step"
+    },
+    {
+      "parameters": {
+        "content": "## 2. Read source file\n\nRead the source file that need to translate.",
+        "height": 192,
+        "width": 1168,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1776,
+        544
+      ],
+      "id": "6123bf2f-9008-498f-9261-6338a84f08b4",
+      "name": "Sticky Note25"
+    },
+    {
+      "parameters": {
+        "content": "## 4. Read Source of Step 1 - Generate Specific Emotional Blueprint\n\nRead the source of System Instruction of Step 1 - Generate Specific Emotional Blueprint to prepare the emotional blueprint template to create the specific emotional blueprint.",
+        "height": 192,
+        "width": 496,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3776,
+        544
+      ],
+      "id": "3a128135-e5b8-4cd4-b5fa-c183d4a0c32a",
+      "name": "Sticky Note26"
+    },
+    {
+      "parameters": {
+        "content": "## 5. Read Source of Step 2 - Generate Specific User Message Prompt for Translation\n\nRead the source of System Instruction of Step 2 - Generate Specific User Message Prompt to prepare the system instructions to create the user message prompt in translation step.",
+        "height": 224,
+        "width": 448,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        4288,
+        544
+      ],
+      "id": "a5b4853e-e3d0-4402-b946-7fb34d411564",
+      "name": "Sticky Note27"
+    },
+    {
+      "parameters": {
+        "content": "## 6. Read Source of Step 3.1.1 - The Transcreator\n\nRead the source of System Instruction of Step 3.1.1 - The Transcreator to prepare the system instructions in translation step.",
+        "height": 224,
+        "width": 400,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        4752,
+        544
+      ],
+      "id": "b2b98680-7466-4fc9-8c32-d65c2e683786",
+      "name": "Sticky Note28"
+    },
+    {
+      "parameters": {
+        "content": "## 7. Read Source of Step 3.1.2 - The Pacing Editor\n\nRead the source of System Instruction of Step 3.1.2 - The Pacing Editor to prepare the system instructions in translation step.",
+        "height": 224,
+        "width": 384
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        5168,
+        544
+      ],
+      "id": "2327a271-ff0d-4f4e-b68e-174e4dab9355",
+      "name": "Sticky Note29"
+    },
+    {
+      "parameters": {
+        "content": "## 8. Read Source of Step 3.2 - LLM Verify Untranslated\n\nRead the source of System Instruction of Step 3.2 - LLM Verify Untranslated to prepare the system instructions in translation step.",
+        "height": 224,
+        "width": 512,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        5568,
+        544
+      ],
+      "id": "fd53d335-43f1-40df-bc20-265aaf3ca85b",
+      "name": "Sticky Note30"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=<DATA_SOURCES>\n  <BLUEPRINT_DATA format=\"json\">\n    ```json\n    {{ JSON.stringify($('Output Specific Emotional Blueprint').item.json.blueprint_json) }}\n    ```\n  </BLUEPRINT_DATA>\n\n  <FAULTY_TRANSLATION_DATA format=\"markdown\">\n    ```markdown\n    {{ JSON.stringify($('Replace FULLWIDTH ASTERISK').item.json.text) }}\n    ```\n  </FAULTY_TRANSLATION_DATA>\n  \n  <ORIGINAL_JAPANESE_SOURCE_DATA format=\"markdown\">\n    ```markdown\n    {{ JSON.stringify($('Set Chunk Text').item.json.combined_text) }}\n    ```\n  </SOURCE_TEXT_DATA>\n</DATA_SOURCES>\n\n---\n\n**Final Instructions & Output Constraints:**\n\n1.  **Analyze Your Inputs:**\n    *   Your primary working document is the `FAULTY_TRANSLATION_DATA`. It is a nearly complete Thai translation that contains remnants of untranslated Japanese text.\n    *   Use the `ORIGINAL_JAPANESE_SOURCE_DATA` as a critical reference to understand the context and original intent of the untranslated parts.\n    *   Adhere strictly to the terminology, character names, and stylistic rules defined in the `BLUEPRINT_DATA`.\n\n2.  **Execute Mission:**\n    *   Your sole mission is to find every instance of Japanese text within the `FAULTY_TRANSLATION_DATA`.\n    *   Translate *only these Japanese parts* into Thai, ensuring the new translation integrates seamlessly with the surrounding Thai text in terms of tone, style, and context.\n    *   **Do not re-translate or alter the existing Thai text.**\n\n3.  **Preserve Structural Integrity:**\n    *   The final output's formatting must be an **exact replica** of the `FAULTY_TRANSLATION_DATA`.\n    *   This includes all MARKERS (`[OBJECT_xxx_START/END]`), all line breaks (`\\n`), and all paragraph separations (`\\r` which must be rendered as a blank line). **There is zero tolerance for formatting changes.**\n\n4.  **CRITICAL OUTPUT RULE:** The output must be the finalized, 100% Thai text based on the `FAULTY_TRANSLATION_DATA`. **Do not, under any circumstances, include a section titled \"AI-Assisted Query\" or any other sections not explicitly defined in the original template.**\n\n5.  Provide only the final, complete, and corrected text as your response. Omit all preambles, conversational text, explanations, or summaries.\n\n---",
+        "needsFallback": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "={{ $('Encoded String Step 3.2 - System Instructions').first().json.content.base64Decode() }}"
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        15424,
+        2448
+      ],
+      "id": "a2460688-1fdb-4686-93e7-a440881d15c3",
+      "name": "Step 3.2 - LLM Verify Untranslated",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "content": "## 9. Read Source of Step 4 - LLM Review And Scoring\n\nRead the source of System Instruction of Step 4 - LLM Review And Scoring to prepare the system instructions in translation step.",
+        "height": 224,
+        "width": 480,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        6096,
+        544
+      ],
+      "id": "236486dc-7e17-421b-819e-edd80b2455f4",
+      "name": "Sticky Note31"
+    },
+    {
+      "parameters": {
+        "content": "## 16. Step 3.1.2 - The Pacing Editor\n\nAdjust the rhythm and speed of progression to ensuring that events flow naturally and keep the audience engaged.",
+        "height": 192,
+        "width": 1632
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        12128,
+        1184
+      ],
+      "id": "af6c271d-8eed-4eb6-9ab8-ad4cb8200305",
+      "name": "Sticky Note32"
+    },
+    {
+      "parameters": {
+        "content": "## 17. Step 3.2 - LLM Verify Untranslated\n\nVerify and fixing the untranslated text.",
+        "height": 192,
+        "width": 2112,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        13776,
+        1184
+      ],
+      "id": "6ccfdc90-58c7-433b-8019-758da2379ac2",
+      "name": "Sticky Note33"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the items from the specified nodes\n// const translatedItem = $input.all(); \nconst translatedItem = $('Step 3.2 - LLM Verify Untranslated').first(); // .json.originalTranslation;\n\n// --- Step 1: Extract and Map Translations ---\n\n// Validate and get the translated text content\nif (!translatedItem || !translatedItem.json || typeof translatedItem.json.text !== 'string') {\n  throw new Error(\"Error: Input 0 (Translations) is missing, or its 'json' property does not contain a 'text' string.\");\n}\nconst translatedTextContent = translatedItem.json.text;\n\nreturn [{\n  json: {\n    text_thai: translatedTextContent\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        16064,
+        2496
+      ],
+      "id": "3828c084-8c35-4838-8c13-04ac002023ef",
+      "name": "Updated Extracted Verify Data With Thai Text Keys",
+      "alwaysOutputData": false,
+      "retryOnFail": false,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the items from the specified nodes\nconst translatedItem = $('Verify Untranslated Text').first(); // .json.originalTranslation;\n\n\n// --- Step 1: Extract and Map Translations ---\n\n// Validate and get the translated text content\nif (!translatedItem || !translatedItem.json || typeof translatedItem.json.originalTranslation !== 'string') {\n  throw new Error(\"Error: Input 0 (Translations) is missing, or its 'json' property does not contain a 'text' string.\");\n}\nconst translatedTextContent = translatedItem.json.originalTranslation;\n\nreturn [{\n  json: {\n    text_thai: translatedTextContent\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        16064,
+        2752
+      ],
+      "id": "31a3f5c0-79ba-450d-8022-d0a87e659b1b",
+      "name": "Updated Extracted Data With Thai Text Keys",
+      "alwaysOutputData": false,
+      "retryOnFail": false,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3867e755-bf43-4489-8496-71a290097024",
+              "leftValue": "={{ $('Loop Over Each Chunk Items').item.json.chunk }}",
+              "rightValue": "={{ $('Set Chunking Summary').first().json.original_chunking_summary.total_chunks }}",
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        16688,
+        2560
+      ],
+      "id": "c913b0ed-5309-4bd3-a206-fe685dd383aa",
+      "name": "If Last Chunk"
+    },
+    {
+      "parameters": {
+        "content": "## 18. Update Translated Thai Text Keys\n\nEdit or refresh the content already translated in the Thai text keys.",
+        "height": 192,
+        "width": 416,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        15904,
+        1184
+      ],
+      "id": "907bb611-343f-4291-9a2f-0666fbfe81f0",
+      "name": "Sticky Note34"
+    },
+    {
+      "parameters": {
+        "content": "## 19. Check Final Round\n\nVerify if this is the last round to minimize waiting time.",
+        "height": 192,
+        "width": 1136,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        16336,
+        1184
+      ],
+      "id": "13a4f652-94da-4641-8ec3-1322cdbf5104",
+      "name": "Sticky Note35"
+    },
+    {
+      "parameters": {
+        "content": "## 20. Merge Subsections\n\nCombine various subsections into a single unit.",
+        "height": 192,
+        "width": 1120,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        10544,
+        -64
+      ],
+      "id": "a56e76e2-28ec-4918-ba0a-66311ca9b887",
+      "name": "Sticky Note36"
+    },
+    {
+      "parameters": {
+        "content": "## 21. Convert output to Markdown\n\nConvert the translated output to Markdown file.",
+        "height": 192,
+        "width": 720,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        11680,
+        -64
+      ],
+      "id": "feabcae0-39a9-456f-96b0-b35e84d179c3",
+      "name": "Sticky Note37"
+    },
+    {
+      "parameters": {
+        "jsCode": "// รับข้อมูลจาก Node ก่อนหน้า\nconst items = $input.all();\n\n// ดึงค่า file path จาก item แรก\nconst filePath = items[0].json.source_file_path;\n\nlet fileType = null;\n\n// หาตำแหน่งของจุด \".\" ตัวสุดท้ายในชื่อไฟล์\nconst lastDotIndex = filePath.lastIndexOf('.');\n\n// ตรวจสอบว่ามีจุดในชื่อไฟล์หรือไม่ และไม่ใช่ตัวอักษรแรก (เช่นไฟล์ .env)\nif (lastDotIndex > 0) {\n  // ดึงส่วนขยายไฟล์ (นามสกุล) ตั้งแต่จุดสุดท้ายเป็นต้นไป\n  // และแปลงเป็นตัวพิมพ์เล็กทั้งหมดเพื่อการเปรียบเทียบที่แม่นยำ\n  const fileExtension = filePath.slice(lastDotIndex).toLowerCase();\n\n  // ตรวจสอบนามสกุลของไฟล์\n  if (fileExtension === '.pdf') {\n    fileType = 'pdf';\n  } else if (fileExtension === '.json') {\n    fileType = 'indd';\n  }\n}\n\n// ส่งคืนผลลัพธ์\nreturn [{\n  json: {\n    // ...items[0].json, // ส่งต่อข้อมูลเดิมทั้งหมดไปด้วย\n    file_type: fileType // เพิ่ม key ใหม่เข้าไป\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1360,
+        1456
+      ],
+      "id": "96f3f529-55de-4901-89c3-8212381e71a0",
+      "name": "Check Source File Type"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-pdf-page-extract.pdfPageExtract",
+      "typeVersion": 1,
+      "position": [
+        2080,
+        1280
+      ],
+      "id": "01b411ab-3c4f-48b8-a2d4-b7641930b85e",
+      "name": "PDF Page Extract",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Workflow_Settings').first().json.source_file_path }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1856,
+        1280
+      ],
+      "id": "118ce879-d199-44f0-835f-303481e95680",
+      "name": "Read PDF File from Disk"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "pages",
+        "options": {
+          "destinationFieldName": "text_source"
+        }
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        2512,
+        1280
+      ],
+      "id": "2d35a03b-3b38-484a-9cb0-6f81abe83298",
+      "name": "Split Text Source Out"
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {
+          "keepSource": "json"
+        }
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        2288,
+        1280
+      ],
+      "id": "1c07aefd-949f-40d1-9e43-2b7ad8493104",
+      "name": "Extract PDF from File to JSON"
+    },
+    {
+      "parameters": {
+        "jsCode": "const allData = items.map(item => item.json);\nreturn [{ json: { all_items: allData } }];\n\n// Loop over input items and add a new field called 'myNewField' to the JSON of each one\n// for (const item of $input.all()) {\n//   item.json.myNewField = 1;\n// }\n\n// return $input.all();"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2720,
+        1280
+      ],
+      "id": "fcb63422-1f6c-4cf5-8fdb-c9abe42d120e",
+      "name": "Merge All Pages to Object Array"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c5dcc52f-d5fa-4069-81f3-be6cb901b8f8",
+              "name": "=combined_text",
+              "value": "={{ $('Combined All Source Text').first().json.combined_text }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2928,
+        1568
+      ],
+      "id": "c1abc86e-d300-42fb-8883-93a5b1ba9a72",
+      "name": "Set INDD Source Combined Text"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f5dde5b0-0b66-4fc3-9fc4-a1012e18ff82",
+              "name": "combined_text",
+              "value": "={{ $('Extract PDF from File to JSON').first().json.pages }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2928,
+        1280
+      ],
+      "id": "fae06731-6791-4326-81a1-0da24b65d13c",
+      "name": "Set PDF Source Combined Text"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b23f0bcf-90d3-4fc5-802f-dad988620f1c",
+              "name": "combined_text",
+              "value": "={{ $json.combined_text }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3536,
+        1440
+      ],
+      "id": "99165ce8-70f4-4ab0-8034-128ec41eb751",
+      "name": "Set Source Combined Text"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fb99bbec-7700-4f7f-aa3f-911e308e4dec",
+              "name": "combined_text",
+              "value": "={{ $json.combined_text }}\n",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        10160,
+        1584
+      ],
+      "id": "b224b7a1-0636-4e05-8732-02b5853e766d",
+      "name": "Set Chunk Text"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Check Source File Type').first().json.file_type }}",
+                    "rightValue": "pdf",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "048cc283-6aa0-4ff1-bbd1-925dab65e300"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "pdf"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "389f546e-26e3-47ea-9d5d-00e95b703819",
+                    "leftValue": "={{ $('Check Source File Type').first().json.file_type }}",
+                    "rightValue": "indd",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "indd"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        9168,
+        1520
+      ],
+      "id": "add3cbab-1223-499d-a4c4-a0b9ea9990f6",
+      "name": "Switch - Step 3"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.file_type }}",
+                    "rightValue": "pdf",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "048cc283-6aa0-4ff1-bbd1-925dab65e300"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "pdf"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "389f546e-26e3-47ea-9d5d-00e95b703819",
+                    "leftValue": "={{ $json.file_type }}",
+                    "rightValue": "indd",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "indd"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1584,
+        1456
+      ],
+      "id": "14128bbe-a9ef-432a-80df-7dc298b3ee64",
+      "name": "Switch - Step 1"
+    },
+    {
+      "parameters": {
+        "jsCode": "//================================================================\n// HELPER FUNCTIONS\n//================================================================\n\n/**\n * <<< CHANGE 1: ADD A NEW HELPER FUNCTION >>>\n * This function adds newlines after sentence-ending punctuation in Japanese\n * to improve the readability and structure for LLM processing.\n * @param {string} text - The input Japanese text.\n * @returns {string} - The formatted text with sentence breaks.\n */\nfunction addSentenceBreaks(text) {\n  if (!text || typeof text !== 'string') return '';\n  // ใช้ Regular Expression เพื่อค้นหาเครื่องหมายจบประโยคทั้งหมด (g flag)\n  // และแทนที่ด้วยตัวมันเอง ($&) แล้วตามด้วยการขึ้นบรรทัดใหม่ (\\n)\n  // เราเพิ่มช่องว่างเข้าไปด้วยเพื่อให้แน่ใจว่าแต่ละประโยคจะไม่ติดกันเกินไป\n  return text.replace(/([。？！』」])/g, '$&\\n');\n}\n\n/**\n * Simple token estimation function for Japanese text.\n */\nfunction estimateTokens(text) {\n  if (!text || typeof text !== 'string') return 0;\n  const cleanText = text.replace(/\\s+/g, ' ').trim();\n  const hiragana = (cleanText.match(/[\\u3040-\\u309F]/g) || []).length;\n  const katakana = (cleanText.match(/[\\u30A0-\\u30FF]/g) || []).length;\n  const kanji = (cleanText.match(/[\\u4E00-\\u9FAF]/g) || []).length;\n  const otherChars = cleanText.length - hiragana - katakana - kanji;\n  const estimatedTokens = Math.ceil(\n    (kanji * 1.8) + (katakana * 1.3) + (hiragana * 1.1) + (otherChars * 0.5)\n  );\n  return estimatedTokens;\n}\n\n//================================================================\n// N8N NODE MAIN LOGIC\n//================================================================\n\n// --- Configuration ---\nconst MAX_TOKENS_PER_CHUNK = 20000;\n\n// --- Data Input ---\nconst allItemsFromPreviousNode = $('Merge All Pages to Object Array').first().json.all_items;\n\n// const inputData = allItemsFromPreviousNode.map(item => item.json);\nconst inputData = allItemsFromPreviousNode;\n\n// --- Main Processing ---\nif (!Array.isArray(inputData)) {\n  throw new Error(\"Input data is not an array. Please ensure the previous node provides an array of objects.\");\n}\n\nconst chunks = [];\nlet currentChunkText = '';\nlet currentChunkPages = [];\nlet currentChunkTokens = 0;\nlet chunkCounter = 1;\n\nfor (let i = 0; i < inputData.length; i++) {\n  const pageObject = inputData[i];\n  \n  // <<< CHANGE 2: PROCESS THE TEXT WITH THE NEW FUNCTION >>>\n  // นำข้อความต้นฉบับมาผ่านฟังก์ชัน addSentenceBreaks ก่อน\n  const pageText = addSentenceBreaks(pageObject.text_source || '');\n  const pageNumber = i + 1;\n\n  if (pageText.trim() === '') {\n    continue;\n  }\n\n  const pageTokens = estimateTokens(pageText);\n\n  if (currentChunkTokens > 0 && (currentChunkTokens + pageTokens > MAX_TOKENS_PER_CHUNK)) {\n    chunks.push({\n      chunk_number: chunkCounter,\n      combined_text: currentChunkText.trim(),\n      pages: currentChunkPages,\n      estimated_tokens: currentChunkTokens\n    });\n    chunkCounter++;\n    currentChunkText = pageText + '\\n'; // ใช้ \\n เดียวพอ เพราะ pageText มี \\n ตอนท้ายอยู่แล้ว\n    currentChunkPages = [pageNumber];\n    currentChunkTokens = pageTokens;\n  } else {\n    // <<< CHANGE 3: ADJUST THE SEPARATOR >>>\n    // ปรับตัวคั่นระหว่าง block ให้เป็น \\n เดียว เพื่อป้องกันการเว้นบรรทัดมากเกินไป\n    currentChunkText += pageText + '\\n';\n    currentChunkPages.push(pageNumber);\n    currentChunkTokens += pageTokens;\n  }\n}\n\nif (currentChunkText.trim().length > 0) {\n  chunks.push({\n    chunk_number: chunkCounter,\n    combined_text: currentChunkText.trim(),\n    pages: currentChunkPages,\n    estimated_tokens: currentChunkTokens\n  });\n}\n\n// --- Output ---\nreturn [{\n  json: {\n    original_chunking_summary: {\n      total_chunks: chunkCounter,\n      total_objects: inputData.length,\n      max_tokens_per_chunk: MAX_TOKENS_PER_CHUNK,\n      processing_timestamp: new Date().toISOString()\n    },\n    chunking: chunks\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        9408,
+        1328
+      ],
+      "id": "e015d28d-78fe-498c-b606-2b5480226c70",
+      "name": "PDF Source Tokens Chunking (20000)"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code node for chunking Japanese text JSON by token count\n// This code processes the input JSON and adds \"chunk\" key to each object\n\n// Simple token estimation function for Japanese text\nfunction estimateTokens(text) {\n  if (!text || typeof text !== 'string') return 0;\n  \n  // For Japanese text, we estimate tokens more conservatively\n  // Japanese characters typically count as more tokens than ASCII\n  const cleanText = text.replace(/\\r/g, '').trim();\n  \n  // Count different types of characters\n  const hiragana = (cleanText.match(/[\\u3040-\\u309F]/g) || []).length;\n  const katakana = (cleanText.match(/[\\u30A0-\\u30FF]/g) || []).length;\n  const kanji = (cleanText.match(/[\\u4E00-\\u9FAF]/g) || []).length;\n  const ascii = (cleanText.match(/[\\x00-\\x7F]/g) || []).length;\n  const punctuation = (cleanText.match(/[\\u3000-\\u303F]/g) || []).length;\n  \n  // Estimate tokens based on character types\n  // Japanese characters typically use more tokens than ASCII\n  const estimatedTokens = Math.ceil(\n    (hiragana * 1.5) + \n    (katakana * 1.5) + \n    (kanji * 2) + \n    (ascii * 0.75) + \n    (punctuation * 1)\n  );\n  \n  return Math.max(estimatedTokens, Math.ceil(cleanText.length / 3));\n}\n\n// Main processing function\nfunction processChunking(inputData) {\n  // Clone the input data to avoid modifying original\n  const processedData = JSON.parse(JSON.stringify(inputData));\n  \n  if (!processedData.extract_data || !Array.isArray(processedData.extract_data)) {\n    throw new Error('Invalid input: extract_data array not found');\n  }\n  \n  const maxTokensPerChunk = 20000;\n  let currentChunk = 1;\n  let currentChunkTokens = 0;\n  \n  // Process each object in extract_data\n  processedData.extract_data.forEach((obj, index) => {\n    // Estimate tokens for current object's text_source\n    const objectTokens = estimateTokens(obj.text_source);\n    \n    // Check if adding this object would exceed the chunk limit\n    if (currentChunkTokens + objectTokens > maxTokensPerChunk && currentChunkTokens > 0) {\n      // Start new chunk\n      currentChunk++;\n      currentChunkTokens = objectTokens;\n    } else {\n      // Add to current chunk\n      currentChunkTokens += objectTokens;\n    }\n    \n    // Add chunk information to the object\n    obj.chunk = currentChunk;\n    obj.chunk_tokens = objectTokens; // Optional: include token count for debugging\n    \n    console.log(`Object ${index + 1}: Page ${obj.pageNumber}, Tokens: ${objectTokens}, Chunk: ${currentChunk}`);\n  });\n  \n  // Add summary information\n  processedData.chunking_summary = {\n    total_chunks: currentChunk,\n    total_objects: processedData.extract_data.length,\n    max_tokens_per_chunk: maxTokensPerChunk,\n    processing_timestamp: new Date().toISOString()\n  };\n  \n  return processedData;\n}\n\n// n8n Code node execution\ntry {\n  // Get input data from previous node\n  // const inputJson = $input.all()[0].json;\n\n  \n  // const dialogueItems = $('Extract from Binary File to JSON Object').first().json.data.extract_data;\n  // const inputJson = $input.first().json.data;\n  const inputJson = $('Extract Source to JSON').first().json.data;\n  // Process the chunking\n  const result = processChunking(inputJson);\n  \n  // Return the processed data\n  return [{ json: result }];\n  \n} catch (error) {\n  console.error('Error processing chunking:', error);\n  throw new Error(`Chunking failed: ${error.message}`);\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        9328,
+        1696
+      ],
+      "id": "6f134851-e50e-4d71-a199-d132cbc8bb36",
+      "name": "INDD Source Tokens Chunking (20000)"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "chunking",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        9600,
+        1328
+      ],
+      "id": "5811c8e3-b168-4720-9bfb-649cc680d9d4",
+      "name": "Split Each PDF Chunks Out"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "chunking",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        9680,
+        1696
+      ],
+      "id": "eb2c029c-c8fe-463b-9ce1-59d58938c112",
+      "name": "Split Each INDD Chunks Out"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Check Source File Type').first().json.file_type }}",
+                    "rightValue": "pdf",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "048cc283-6aa0-4ff1-bbd1-925dab65e300"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "pdf"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "389f546e-26e3-47ea-9d5d-00e95b703819",
+                    "leftValue": "={{ $('Check Source File Type').first().json.file_type }}",
+                    "rightValue": "indd",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "indd"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        10592,
+        560
+      ],
+      "id": "8e022b34-2a27-435a-b7a9-3e171d326317",
+      "name": "Switch - Step 4"
+    },
+    {
+      "parameters": {
+        "jsCode": "// This script assumes two inputs are connected to the Code node.\n// Input 0: Contains the JSON from '03_本文03_F190610C_HP_translated_extract_data.json'\n// Input 1: Contains the JSON from '03_本文03_F190610C_HP_extract_japanese_step.json'\n\n// Get the first item from each input stream using its index.\n// In n8n, $input.all(index) gets all items from the specified input. We take the first item ([0]).\nconst translatedItem = $('Aggregate extract_data object arrays').first().json;\n// const japaneseStepItem = $('Extract Source to JSON').first().json;\nconst japaneseStepItem = $('Extract PDF from File to JSON').first().json;\n\n\n// 1. Extract the 'extract_data' object from the first input (translated data).\n// The source file has the structure: [ { \"extract_data\": [...] } ]\nconst extractData = translatedItem.extract_data;\n\n\n// 2. Extract 'source_document' and 'extraction_details' from the second input (japanese step data).\n// The source file has the structure: [ { \"data\": { \"source_document\": ..., \"extraction_details\": ... } } ]\nconst filename = japaneseStepItem.filename; \n//japaneseStepItem[0].data.source_document;\n\n// const extractionDetails = japaneseStepItem.data.extraction_details; // japaneseStepItem[0].data.extraction_details;\n\n// 3. Construct the final output object with the three keys in the specified order.\nconst result = {\n  source_document: {\n    \"file_name\":  filename\n  },\n  // extraction_details: extractionDetails,\n  extract_data: extractData\n};\n\n// Return the new object in the n8n item format.\n// The Code node expects an array of items, each with a 'json' property.\nreturn [{\n  json: result\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        10816,
+        448
+      ],
+      "id": "6179cc7c-0b18-4825-8561-eec99f965463",
+      "name": "PDF - Combined Main Translated Objects"
+    },
+    {
+      "parameters": {
+        "jsCode": "// This script assumes two inputs are connected to the Code node.\n// Input 0: Contains the JSON from '03_本文03_F190610C_HP_translated_extract_data.json'\n// Input 1: Contains the JSON from '03_本文03_F190610C_HP_extract_japanese_step.json'\n\n// Get the first item from each input stream using its index.\n// In n8n, $input.all(index) gets all items from the specified input. We take the first item ([0]).\nconst translatedItem = $('Aggregate extract_data object arrays').first().json;\nconst japaneseStepItem = $('Extract Source to JSON').first().json;\n\n// 1. Extract the 'extract_data' object from the first input (translated data).\n// The source file has the structure: [ { \"extract_data\": [...] } ]\nconst extractData = translatedItem.extract_data;\n\n\n// 2. Extract 'source_document' and 'extraction_details' from the second input (japanese step data).\n// The source file has the structure: [ { \"data\": { \"source_document\": ..., \"extraction_details\": ... } } ]\nconst sourceDocument = japaneseStepItem.data.source_document; //japaneseStepItem[0].data.source_document;\n\nconst extractionDetails = japaneseStepItem.data.extraction_details; // japaneseStepItem[0].data.extraction_details;\n\n// 3. Construct the final output object with the three keys in the specified order.\nconst result = {\n  source_document: sourceDocument,\n  extraction_details: extractionDetails,\n  extract_data: extractData\n};\n\n// Return the new object in the n8n item format.\n// The Code node expects an array of items, each with a 'json' property.\nreturn [{\n  json: result\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        10816,
+        688
+      ],
+      "id": "399d9d25-7d5a-4d50-87e4-40d319815e25",
+      "name": "INDD - Combined Main Translated Objects"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ca577a87-3628-412b-9346-77c104b74bfa",
+              "name": "source_document",
+              "value": "={{ $json.source_document }}",
+              "type": "object"
+            },
+            {
+              "id": "7e2f71ce-e24d-4e90-9d34-d4bb7b88c7c4",
+              "name": "extract_data",
+              "value": "={{ $json.extract_data }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        11040,
+        560
+      ],
+      "id": "f0424b6d-e72a-497e-a3be-466af547865d",
+      "name": "Combined Main Translated Objects"
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('Workflow_Settings').first().json.wait_stage_step_3_greater_than_1 }}",
+        "unit": "minutes"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        17248,
+        2736
+      ],
+      "id": "5439e6d1-3b4a-4f65-81df-30894eec4cc2",
+      "name": "Greater Than 1 - Wait After Step 3.2",
+      "webhookId": "b048cabe-4c38-45bf-9c78-d3f9463501da"
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('Workflow_Settings').first().json.wait_stage_step_3_less_or_equal_1 }}",
+        "unit": "minutes"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        17248,
+        3024
+      ],
+      "id": "80d0cc51-1a3d-42b3-8a0f-fdba194d4a09",
+      "name": "Less Or Equal 1 - Wait After Step 3.2",
+      "webhookId": "dc8108d7-0d66-47df-93af-32e8e1ac4b30"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code Node to get the current date and time for Bangkok in a specific format\n\n// 1. สร้าง Date object ใหม่เพื่อรับค่า timestamp ปัจจุบัน\nconst now = new Date();\n\n// 2. ระบุ options สำหรับการจัดรูปแบบวันที่และเวลา\n//    - timeZone: 'Asia/Bangkok' คือการระบุให้ใช้เวลาของกรุงเทพฯ [1, 4]\n//    - hourCycle: 'h23' ทำให้เป็นรูปแบบ 24 ชั่วโมง (00-23)\nconst options = {\n  timeZone: 'Asia/Bangkok',\n  year: 'numeric',\n  month: '2-digit',\n  day: '2-digit',\n  hour: '2-digit',\n  minute: '2-digit',\n  second: '2-digit',\n  hourCycle: 'h23' // ใช้ h23 สำหรับ 00-23 ชั่วโมง หรือ hour12: false\n};\n\n// 3. สร้าง formatter โดยใช้ Intl.DateTimeFormat และแยกส่วนประกอบของวันที่ออกมา\n//    การใช้ 'formatToParts' เป็นวิธีที่ปลอดภัยที่สุดในการดึงค่าแต่ละส่วน\n//    โดยไม่ต้องกังวลเรื่องลำดับของวันที่/เดือนที่แตกต่างกันในแต่ละ locale\nconst formatter = new Intl.DateTimeFormat('en-US', options);\nconst parts = formatter.formatToParts(now);\n\n// 4. สร้าง Object จาก array ของ parts เพื่อให้ง่ายต่อการเข้าถึงค่า\nconst dateParts = {};\nfor (const part of parts) {\n  if (part.type !== 'literal') {\n    dateParts[part.type] = part.value;\n  }\n}\n\n// 5. ประกอบร่าง string ที่จัดรูปแบบตามที่ต้องการ 'YYYY-MM-DD HH:mm:ss'\nconst formattedDateTime = `${dateParts.year}-${dateParts.month}-${dateParts.day} ${dateParts.hour}:${dateParts.minute}:${dateParts.second}`;\n\n// 6. ส่งคืนผลลัพธ์ในโครงสร้างมาตรฐานของ n8n\n//    ผลลัพธ์จะไปแสดงใน Node ถัดไปภายใต้ key 'formattedDateTime'\nreturn [\n  {\n    json: {\n      formattedDateTime: formattedDateTime,\n      bkkTimeZone: 'Asia/Bangkok' // เพิ่มข้อมูล time zone ที่ใช้\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        15808,
+        2496
+      ],
+      "id": "42327a36-f3b5-4d44-8a01-5d1ea5ed7781",
+      "name": "Finished Time - Step 3.2"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code Node to get the current date and time for Bangkok in a specific format\n\n// 1. สร้าง Date object ใหม่เพื่อรับค่า timestamp ปัจจุบัน\nconst now = new Date();\n\n// 2. ระบุ options สำหรับการจัดรูปแบบวันที่และเวลา\n//    - timeZone: 'Asia/Bangkok' คือการระบุให้ใช้เวลาของกรุงเทพฯ [1, 4]\n//    - hourCycle: 'h23' ทำให้เป็นรูปแบบ 24 ชั่วโมง (00-23)\nconst options = {\n  timeZone: 'Asia/Bangkok',\n  year: 'numeric',\n  month: '2-digit',\n  day: '2-digit',\n  hour: '2-digit',\n  minute: '2-digit',\n  second: '2-digit',\n  hourCycle: 'h23' // ใช้ h23 สำหรับ 00-23 ชั่วโมง หรือ hour12: false\n};\n\n// 3. สร้าง formatter โดยใช้ Intl.DateTimeFormat และแยกส่วนประกอบของวันที่ออกมา\n//    การใช้ 'formatToParts' เป็นวิธีที่ปลอดภัยที่สุดในการดึงค่าแต่ละส่วน\n//    โดยไม่ต้องกังวลเรื่องลำดับของวันที่/เดือนที่แตกต่างกันในแต่ละ locale\nconst formatter = new Intl.DateTimeFormat('en-US', options);\nconst parts = formatter.formatToParts(now);\n\n// 4. สร้าง Object จาก array ของ parts เพื่อให้ง่ายต่อการเข้าถึงค่า\nconst dateParts = {};\nfor (const part of parts) {\n  if (part.type !== 'literal') {\n    dateParts[part.type] = part.value;\n  }\n}\n\n// 5. ประกอบร่าง string ที่จัดรูปแบบตามที่ต้องการ 'YYYY-MM-DD HH:mm:ss'\nconst formattedDateTime = `${dateParts.year}-${dateParts.month}-${dateParts.day} ${dateParts.hour}:${dateParts.minute}:${dateParts.second}`;\n\n// 6. ส่งคืนผลลัพธ์ในโครงสร้างมาตรฐานของ n8n\n//    ผลลัพธ์จะไปแสดงใน Node ถัดไปภายใต้ key 'formattedDateTime'\nreturn [\n  {\n    json: {\n      formattedDateTime: formattedDateTime,\n      bkkTimeZone: 'Asia/Bangkok' // เพิ่มข้อมูล time zone ที่ใช้\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        15808,
+        2752
+      ],
+      "id": "8c944f1b-7b40-46a7-8fa1-e0131d23f57e",
+      "name": "Finished Time - Step 3.1.2"
+    },
+    {
+      "parameters": {
+        "jsCode": "// รับข้อมูลเข้ามา\n// const item = $input.first();\n// const textToInspect = item.json.text;\n\nconst translatedItem = $('Replace FULLWIDTH ASTERISK').first();\nconst textToInspect = translatedItem.json.text;\n\n// Regex เดิมของคุณ\nconst japaneseRegex = /[\\u3040-\\u309F\\u30A0-\\u30FF\\u4E00-\\u9FAF]/;\n\n// สร้าง Array เพื่อเก็บผลลัพธ์\nconst foundCharacters = [];\n\n// วนลูปเพื่อหาทุกตัวอักษรที่ตรงเงื่อนไข\nfor (let i = 0; i < textToInspect.length; i++) {\n  const char = textToInspect[i];\n  if (japaneseRegex.test(char)) {\n    // ถ้าเจอ ให้เก็บข้อมูลเกี่ยวกับตัวอักษรนั้น\n    foundCharacters.push({\n      character: char,\n      position: i,\n      unicode: 'U+' + char.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'),\n      // แสดงข้อความรอบๆ เพื่อให้เห็นบริบท\n      context: textToInspect.substring(Math.max(0, i - 20), Math.min(textToInspect.length, i + 20))\n    });\n  }\n}\n\n// ส่งผลลัพธ์การ Debug ออกไป\nreturn [{\n  json: {\n    foundCount: foundCharacters.length,\n    details: foundCharacters\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        14624,
+        2400
+      ],
+      "id": "74fd9b1b-d3c9-4a52-9c42-f852746297d5",
+      "name": "Debug Found Untranslated Text"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3867e755-bf43-4489-8496-71a290097024",
+              "leftValue": "={{ $('Set Chunking Summary').first().json.original_chunking_summary.total_chunks }}",
+              "rightValue": 1,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        14864,
+        2400
+      ],
+      "id": "c66ba062-0919-4278-944d-fb2b25771bb2",
+      "name": "If Total Chunk Greater Than - Debug Untranslated Step "
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3867e755-bf43-4489-8496-71a290097024",
+              "leftValue": "={{ $('Set Chunking Summary').first().json.original_chunking_summary.total_chunks }}",
+              "rightValue": 1,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        16368,
+        2656
+      ],
+      "id": "46ac4c2f-2877-4d5e-8cd0-9a2427c803ca",
+      "name": "If Total Chunk Greater Than - Step 3 Finished"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "00092225-ecea-4675-8238-181532be81fd",
+              "leftValue": "={{ $('Verify Untranslated Text').item.json.hasUntranslatedText }}\n\n",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        14320,
+        2528
+      ],
+      "id": "491a95d5-e722-4ec4-b791-42cb1fbafddc",
+      "name": "If Found Untranslated Text"
+    },
+    {
+      "parameters": {
+        "jsCode": "// รับผลลัพธ์จาก Node ก่อนหน้า\n// const translatedItem = $input.first();\nconst translatedItem = $('Replace FULLWIDTH ASTERISK').first(); // โปรดตรวจสอบว่าชื่อ Node นี้ถูกต้องตาม Workflow ของคุณ\nconst translationResult = translatedItem.json.text;\n\n// Regular Expression สำหรับตรวจจับตัวอักษรญี่ปุ่นและเกาหลี\n// ญี่ปุ่น: Hiragana, Katakana, และ Kanji ทั่วไป\n// เกาหลี: Hangul Syllables\n// ยกเว้น: U+FF0A (FULLWIDTH ASTERISK) ซึ่งมักใช้เป็นสัญลักษณ์ในบริบทต่างๆ\nconst untranslatedRegex = /[\\u3040-\\u309F\\u30A0-\\u30FF\\u4E00-\\u9FAF\\uAC00-\\uD7AF]/;\n\n/**\n * ตรวจสอบว่ามีตัวอักษรญี่ปุ่นหรือเกาหลีหลงเหลืออยู่หรือไม่\n * โดยยกเว้น FULLWIDTH ASTERISK (U+FF0A)\n * @param {string} text - ข้อความที่ต้องการตรวจสอบ\n * @returns {boolean} - คืนค่า true หากพบตัวอักษรที่ไม่ถูกแปล, มิฉะนั้นคืนค่า false\n */\nfunction hasUntranslatedChars(text) {\n  if (typeof text !== 'string') {\n    return false; // ถ้า input ไม่ใช่ string ให้ถือว่าไม่พบ\n  }\n  // กรองข้อความโดยลบ FULLWIDTH ASTERISK ออกก่อน\n  const filteredText = text.replace(/\\uFF0A/g, '');\n  \n  // ตรวจสอบตัวอักษรญี่ปุ่นหรือเกาหลีในข้อความที่ถูกกรองแล้ว\n  return untranslatedRegex.test(filteredText);\n}\n\n// ตรวจสอบว่ามีตัวอักษรที่ยังไม่ถูกแปลหลงเหลืออยู่หรือไม่\nconst hasUntranslatedText = hasUntranslatedChars(translationResult);\n\n// ส่งผลลัพธ์ออกไปเพื่อใช้ใน Node ถัดไป\n// เราจะส่งสถานะการตรวจสอบและข้อความเดิมออกไปด้วย\nreturn [{\n  json: {\n    originalTranslation: translationResult,\n    hasUntranslatedText: hasUntranslatedText\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        14080,
+        2528
+      ],
+      "id": "0f25687e-526e-4676-9e34-afb309c243e2",
+      "name": "Verify Untranslated Text"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code node JavaScript\n// Replace U+FF0A FULLWIDTH ASTERISK with U+002A ASTERISK in \"text\" values\n\n// Get the input data from previous node\n// const inputData = $input.all();\nconst inputData = $('Step 3.1.2 - The Pacing Editor').all();\n\n\n// Process each item in the input data\nconst outputData = inputData.map(item => {\n  // Create a copy of the original item\n  const processedItem = { ...item };\n  \n  // Check if json property exists and is an array\n  if (processedItem.json && Array.isArray(processedItem.json)) {\n    // Process each object in the array\n    processedItem.json = processedItem.json.map(obj => {\n      // Create a copy of the object\n      const processedObj = { ...obj };\n      \n      // Check if \"text\" property exists and is a string\n      if (processedObj.text && typeof processedObj.text === 'string') {\n        // Replace all occurrences of U+FF0A (＊) with U+002A (*)\n        processedObj.text = processedObj.text.replace(/＊/g, '*');\n      }\n      \n      return processedObj;\n    });\n  }\n  \n  return processedItem;\n});\n\n// Return the processed data\nreturn outputData;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        13808,
+        2528
+      ],
+      "id": "3ac57ef5-eb0e-4d3a-b294-bec79f83ce2b",
+      "name": "Replace FULLWIDTH ASTERISK"
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('Workflow_Settings').first().json.wait_stage_step_3_less_or_equal_1 }}",
+        "unit": "minutes"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        15168,
+        2560
+      ],
+      "id": "e1370a13-bc09-4441-a149-81ee440bde00",
+      "name": "Less Or Equal 1 - Wait Before Step 3.2 Rerun",
+      "webhookId": "16ad7ea8-6231-44dd-b34d-1969ffae01aa"
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('Workflow_Settings').first().json.wait_stage_step_3_greater_than_1 }}",
+        "unit": "minutes"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        15168,
+        2288
+      ],
+      "id": "e99b5ea1-2bcd-4e97-a747-fb42e82c9e42",
+      "name": "Greater Than 1 - Wait Before Step 3.2 Chunk Rerun",
+      "webhookId": "610861be-063f-450a-80e6-570acd173a66"
+    },
+    {
+      "parameters": {
+        "model": "google/gemini-2.5-pro",
+        "options": {
+          "frequencyPenalty": 0.5,
+          "presencePenalty": 1,
+          "temperature": 0.9,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        15184,
+        2944
+      ],
+      "id": "75d8eaee-7de6-49c8-882f-e3746e2fb55a",
+      "name": "Step 3.2 - OpenRouter gemini-2.5-pro",
+      "credentials": {
+        "openRouterApi": {
+          "id": "FbYv6QDe3AoOsP6j",
+          "name": "OpenRouter DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-pro",
+        "options": {
+          "temperature": 0.9,
+          "topP": 0.9
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        15536,
+        2944
+      ],
+      "id": "3e43c977-efc2-412c-8660-0ee162621c6a",
+      "name": "Step 3.2 - Google Gemini 2.5 Pro Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "hqWqABdU4WBwVtnY",
+          "name": "Google Gemini(PaLM) Api DEX account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Check Source File Type').first().json.file_type }}",
+                    "rightValue": "pdf",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "048cc283-6aa0-4ff1-bbd1-925dab65e300"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "pdf"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "389f546e-26e3-47ea-9d5d-00e95b703819",
+                    "leftValue": "={{ $('Check Source File Type').first().json.file_type }}",
+                    "rightValue": "indd",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "indd"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        10352,
+        1584
+      ],
+      "id": "886fee82-43c2-42c0-9910-ececfe88425c",
+      "name": "Switch - Step "
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "5e13f918-08cf-47b4-a472-8410455420fd",
+              "name": "original_chunking_summary",
+              "value": "={{ $('Separate Chunks').first().json.original_chunking_summary }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        10592,
+        1808
+      ],
+      "id": "46f9ec08-1cbe-4174-aab9-45f4bc1fc115",
+      "name": "Set INDD Chunking Summary"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "5e13f918-08cf-47b4-a472-8410455420fd",
+              "name": "original_chunking_summary",
+              "value": "={{ $('PDF Source Tokens Chunking (20000)').first().json.original_chunking_summary }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        10592,
+        1568
+      ],
+      "id": "174a2e19-9c93-4b94-bb0b-d795a9bcb5b2",
+      "name": "Set PDF Chunking Summary"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e72b8c20-497b-4893-ae4a-a4104456d514",
+              "name": "original_chunking_summary",
+              "value": "={{ $json.original_chunking_summary }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        10768,
+        1680
+      ],
+      "id": "2c51d733-fd62-47c0-b633-3579ecc94948",
+      "name": "Set Chunking Summary"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Function to strip Furigana based on common OCR patterns.\n// This function remains the same as it's highly efficient.\nfunction stripFurigana(text) {\n  if (!text || typeof text !== 'string') {\n    return text;\n  }\n\n  // Regex to remove a single whitespace followed by one or more Kana characters.\n  // This pattern is highly effective against OCR-generated Furigana artifacts.\n  const furiganaPattern = /\\s[ぁ-んァ-ヶ]+/g;\n  \n  // Regex to remove a single whitespace between two Kanji characters.\n  // This cleans up spacing errors common in OCR text.\n  const kanjiSpacePattern = /([\\u4e00-\\u9faf\\u3005])\\s(?=[\\u4e00-\\u9faf\\u3005])/g;\n\n  let cleanedText = text.replace(furiganaPattern, '');\n  cleanedText = cleanedText.replace(kanjiSpacePattern, '$1');\n  \n  return cleanedText;\n}\n\n// Get the input items from the previous node.\nconst items = $input.all();\n\n// Process each item based on the new JSON structure.\nfor (const item of items) {\n  // Check if the 'combined_text' key exists in the item's json property.\n  if (item.json && item.json.combined_text) {\n    // Apply the stripping function directly to the combined_text value.\n    item.json.combined_text = stripFurigana(item.json.combined_text);\n  }\n}\n\n// Return the modified items, now cleaned and ready for the next step.\nreturn items;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3248,
+        1440
+      ],
+      "id": "929acb60-3c7e-43b6-a11c-61912591c9db",
+      "name": "Furigana Stripping"
+    },
+    {
+      "parameters": {
+        "content": "## 2.1 Furigana Stripping\n\nเพิ่ม Code node สำหรับ กำจัดฟุริงะนะ (Furigana Stripping) ",
+        "height": 192,
+        "width": 544,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2960,
+        544
+      ],
+      "id": "74158ca1-47d3-4b83-ac96-c4cc5a4c91bd",
+      "name": "Sticky Note38"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Start Job Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Source JSON File from Disk": {
+      "main": [
+        [
+          {
+            "node": "Extract Source to JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separate Chunks": {
+      "main": [
+        [
+          {
+            "node": "Split Each INDD Chunks Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Each Chunk Items": {
+      "main": [
+        [
+          {
+            "node": "Aggregate extract_data object arrays",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Chunk Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combined All Source Text": {
+      "main": [
+        [
+          {
+            "node": "Set INDD Source Combined Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Master Emotional Blueprint File from Disk": {
+      "main": [
+        [
+          {
+            "node": "Extract Master Emotional Blueprint to JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Source to JSON": {
+      "main": [
+        [
+          {
+            "node": "Combined All Source Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Master Emotional Blueprint to JSON": {
+      "main": [
+        [
+          {
+            "node": "Step 1 - Generate Specific Emotional Blueprint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 1 - Generate Specific Emotional Blueprint": {
+      "main": [
+        [
+          {
+            "node": "If Emotional Blueprint Not Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Output Specific Emotional Blueprint": {
+      "main": [
+        [
+          {
+            "node": "Step 2 - Generate Specific User Message Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 2 - Generate Specific User Message Prompt": {
+      "main": [
+        [
+          {
+            "node": "If User Message Prompt Not Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Emotional Blueprint Not Return": {
+      "main": [
+        [
+          {
+            "node": "Wait Before Step 1 Rerun",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finished Time - Step 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate extract_data object arrays": {
+      "main": [
+        [
+          {
+            "node": "Switch - Step 4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write MD File to Disk": {
+      "main": [
+        [
+          {
+            "node": "Convert MD to DOCX",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert MD to DOCX": {
+      "main": [
+        [
+          {
+            "node": "Step 4 - LLM Review And Scoring",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait After Step 1": {
+      "main": [
+        [
+          {
+            "node": "Output Specific Emotional Blueprint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait After Step 2": {
+      "main": [
+        [
+          {
+            "node": "Switch - Step 3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If User Message Prompt Not Return": {
+      "main": [
+        [
+          {
+            "node": "Wait Before Step 2 Rerun",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finished Time - Step 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 1 - OpenRouter gemini-2.5-pro": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Step 1 - Generate Specific Emotional Blueprint",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 2 - OpenRouter gemini-2.5-pro": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Step 2 - Generate Specific User Message Prompt",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combined All to One Markdown With Verify And New Line": {
+      "main": [
+        [
+          {
+            "node": "Corrected New Line Markdown",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 2 - Google Gemini 2.5 Pro Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Step 2 - Generate Specific User Message Prompt",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Finished Time - Step 2": {
+      "main": [
+        [
+          {
+            "node": "Wait After Step 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finished Time - Step 1": {
+      "main": [
+        [
+          {
+            "node": "Wait After Step 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait Before Step 1 Rerun": {
+      "main": [
+        [
+          {
+            "node": "Step 1 - Generate Specific Emotional Blueprint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait Before Step 2 Rerun": {
+      "main": [
+        [
+          {
+            "node": "Step 2 - Generate Specific User Message Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Workflow_Settings": {
+      "main": [
+        [
+          {
+            "node": "Check Source File Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 1 - Google Gemini 2.5 Pro Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Step 1 - Generate Specific Emotional Blueprint",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Start Job Time": {
+      "main": [
+        [
+          {
+            "node": "Workflow_Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Corrected New Line Markdown": {
+      "main": [
+        [
+          {
+            "node": "Convert JSON to Markdown",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 4 - LLM Review And Scoring": {
+      "main": [
+        [
+          {
+            "node": "Extract Review and Score to JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 4 - OpenRouter gemini-2.5-pro": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Step 4 - LLM Review And Scoring",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 4 - Google Gemini 2.5 Pro Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Step 4 - LLM Review And Scoring",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Extract Review and Score to JSON": {
+      "main": [
+        [
+          {
+            "node": "Convert Review and Score to File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Step 3.1.1 System Instructions File from Disk": {
+      "main": [
+        [
+          {
+            "node": "Encoded String Step 3.1.1 System Instructions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Encoded String Step 3.1.1 System Instructions": {
+      "main": [
+        [
+          {
+            "node": "Read Step 3.1.2 System Instructions File from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Step 3.1.2 System Instructions File from Disk": {
+      "main": [
+        [
+          {
+            "node": "Encoded String Step 3.1.2 System Instructions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Encoded String Step 3.1.2 System Instructions": {
+      "main": [
+        [
+          {
+            "node": "Read Step 3.2 - System Instructions File from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 3.1.1 - The Transcreator": {
+      "main": [
+        [
+          {
+            "node": "If Translated Text Not Return - Step 3.1.1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 3.1.2 - The Pacing Editor": {
+      "main": [
+        [
+          {
+            "node": "If Translated Text Not Return - Step 3.1.2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Translated Text Not Return - Step 3.1.1": {
+      "main": [
+        [
+          {
+            "node": "If Translated Text Not Empty - Step 3.1.1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Step 3.1.2 - The Pacing Editor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Translated Text Not Empty - Step 3.1.1": {
+      "main": [
+        [
+          {
+            "node": "If Total Chunk Greater Than - Step 3.1.1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Step 3.1.2 - The Pacing Editor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Total Chunk Greater Than - Step 3.1.1": {
+      "main": [
+        [
+          {
+            "node": "Step 3.1.1 - The Transcreator",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Less Or Equal 1 - Wait Before Step 3.1.1 Rerun",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Less Or Equal 1 - Wait Before Step 3.1.1 Rerun": {
+      "main": [
+        [
+          {
+            "node": "Step 3.1.1 - The Transcreator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Translated Text Not Return - Step 3.1.2": {
+      "main": [
+        [
+          {
+            "node": "If Translated Text Not Empty - Step 3.1.2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Replace FULLWIDTH ASTERISK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Translated Text Not Empty - Step 3.1.2": {
+      "main": [
+        [
+          {
+            "node": "If Total Chunk Greater Than - Step 3.1.2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Replace FULLWIDTH ASTERISK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Total Chunk Greater Than - Step 3.1.2": {
+      "main": [
+        [
+          {
+            "node": "Step 3.1.2 - The Pacing Editor",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Less Or Equal 1 - Wait Before Step 3.1.2 Rerun",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Less Or Equal 1 - Wait Before Step 3.1.2 Rerun": {
+      "main": [
+        [
+          {
+            "node": "Step 3.1.2 - The Pacing Editor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 3.1.1 - OpenRouter gemini-2.5-pro": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Step 3.1.1 - The Transcreator",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 3.1.1 - Google Gemini 2.5 Pro Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Step 3.1.1 - The Transcreator",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Step 3.1.2 - OpenRouter gemini-2.5-pro": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Step 3.1.2 - The Pacing Editor",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 3.1.2 - Google Gemini 2.5 Pro Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Step 3.1.2 - The Pacing Editor",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Read Step 3.2 - System Instructions File from Disk": {
+      "main": [
+        [
+          {
+            "node": "Encoded String Step 3.2 - System Instructions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Encoded String Step 3.2 - System Instructions": {
+      "main": [
+        [
+          {
+            "node": "Read Step 4 - System Instructions File from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Step 4 - System Instructions File from Disk": {
+      "main": [
+        [
+          {
+            "node": "Encoded String Step 4 - System Instructions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Encoded String Step 4 - System Instructions": {
+      "main": [
+        [
+          {
+            "node": "Read Master Emotional Blueprint File from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Step 2 - System Instructions File from Disk": {
+      "main": [
+        [
+          {
+            "node": "Encoded String Step 2 - System Instructions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Step 1 - System Instructions File from Disk": {
+      "main": [
+        [
+          {
+            "node": "Encoded String Step 1 - System Instructions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Encoded String Step 1 - System Instructions": {
+      "main": [
+        [
+          {
+            "node": "Read Step 2 - System Instructions File from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Encoded String Step 2 - System Instructions": {
+      "main": [
+        [
+          {
+            "node": "Read Step 3.1.1 System Instructions File from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Review and Score File to Disk": {
+      "main": [
+        [
+          {
+            "node": "No Operation, do nothing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert Review and Score to File": {
+      "main": [
+        [
+          {
+            "node": "Write Review and Score File to Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert JSON to Markdown": {
+      "main": [
+        [
+          {
+            "node": "Write MD File to Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finished Time - Final Step": {
+      "main": [
+        [
+          {
+            "node": "Combined All to One Markdown With Verify And New Line",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 3.2 - LLM Verify Untranslated": {
+      "main": [
+        [
+          {
+            "node": "Finished Time - Step 3.2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Updated Extracted Verify Data With Thai Text Keys": {
+      "main": [
+        [
+          {
+            "node": "If Total Chunk Greater Than - Step 3 Finished",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Updated Extracted Data With Thai Text Keys": {
+      "main": [
+        [
+          {
+            "node": "If Total Chunk Greater Than - Step 3 Finished",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Last Chunk": {
+      "main": [
+        [
+          {
+            "node": "Less Or Equal 1 - Wait After Step 3.2",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Greater Than 1 - Wait After Step 3.2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Source File Type": {
+      "main": [
+        [
+          {
+            "node": "Switch - Step 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Text Source Out": {
+      "main": [
+        [
+          {
+            "node": "Merge All Pages to Object Array",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PDF from File to JSON": {
+      "main": [
+        [
+          {
+            "node": "Split Text Source Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge All Pages to Object Array": {
+      "main": [
+        [
+          {
+            "node": "Set PDF Source Combined Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set INDD Source Combined Text": {
+      "main": [
+        [
+          {
+            "node": "Furigana Stripping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set PDF Source Combined Text": {
+      "main": [
+        [
+          {
+            "node": "Furigana Stripping",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Source Combined Text": {
+      "main": [
+        [
+          {
+            "node": "Read Step 1 - System Instructions File from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Chunk Text": {
+      "main": [
+        [
+          {
+            "node": "Switch - Step ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch - Step 3": {
+      "main": [
+        [
+          {
+            "node": "PDF Source Tokens Chunking (20000)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "INDD Source Tokens Chunking (20000)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch - Step 1": {
+      "main": [
+        [
+          {
+            "node": "Read PDF File from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Source JSON File from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PDF Source Tokens Chunking (20000)": {
+      "main": [
+        [
+          {
+            "node": "Split Each PDF Chunks Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "INDD Source Tokens Chunking (20000)": {
+      "main": [
+        [
+          {
+            "node": "Separate Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Each PDF Chunks Out": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Each Chunk Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Each INDD Chunks Out": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Each Chunk Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch - Step 4": {
+      "main": [
+        [
+          {
+            "node": "PDF - Combined Main Translated Objects",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "INDD - Combined Main Translated Objects",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PDF - Combined Main Translated Objects": {
+      "main": [
+        [
+          {
+            "node": "Combined Main Translated Objects",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "INDD - Combined Main Translated Objects": {
+      "main": [
+        [
+          {
+            "node": "Combined Main Translated Objects",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combined Main Translated Objects": {
+      "main": [
+        [
+          {
+            "node": "Finished Time - Final Step",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Greater Than 1 - Wait After Step 3.2": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Each Chunk Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Less Or Equal 1 - Wait After Step 3.2": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Each Chunk Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finished Time - Step 3.2": {
+      "main": [
+        [
+          {
+            "node": "Updated Extracted Verify Data With Thai Text Keys",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finished Time - Step 3.1.2": {
+      "main": [
+        [
+          {
+            "node": "Updated Extracted Data With Thai Text Keys",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Debug Found Untranslated Text": {
+      "main": [
+        [
+          {
+            "node": "If Total Chunk Greater Than - Debug Untranslated Step ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Total Chunk Greater Than - Debug Untranslated Step ": {
+      "main": [
+        [
+          {
+            "node": "Greater Than 1 - Wait Before Step 3.2 Chunk Rerun",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Less Or Equal 1 - Wait Before Step 3.2 Rerun",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Total Chunk Greater Than - Step 3 Finished": {
+      "main": [
+        [
+          {
+            "node": "If Last Chunk",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Less Or Equal 1 - Wait After Step 3.2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Found Untranslated Text": {
+      "main": [
+        [
+          {
+            "node": "Debug Found Untranslated Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finished Time - Step 3.1.2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Untranslated Text": {
+      "main": [
+        [
+          {
+            "node": "If Found Untranslated Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Replace FULLWIDTH ASTERISK": {
+      "main": [
+        [
+          {
+            "node": "Verify Untranslated Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Less Or Equal 1 - Wait Before Step 3.2 Rerun": {
+      "main": [
+        [
+          {
+            "node": "Step 3.2 - LLM Verify Untranslated",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Greater Than 1 - Wait Before Step 3.2 Chunk Rerun": {
+      "main": [
+        [
+          {
+            "node": "Step 3.2 - LLM Verify Untranslated",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 3.2 - OpenRouter gemini-2.5-pro": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Step 3.2 - LLM Verify Untranslated",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 3.2 - Google Gemini 2.5 Pro Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Step 3.2 - LLM Verify Untranslated",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Switch - Step ": {
+      "main": [
+        [
+          {
+            "node": "Set PDF Chunking Summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set INDD Chunking Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set INDD Chunking Summary": {
+      "main": [
+        [
+          {
+            "node": "Set Chunking Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set PDF Chunking Summary": {
+      "main": [
+        [
+          {
+            "node": "Set Chunking Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Chunking Summary": {
+      "main": [
+        [
+          {
+            "node": "Step 3.1.1 - The Transcreator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Furigana Stripping": {
+      "main": [
+        [
+          {
+            "node": "Set Source Combined Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read PDF File from Disk": {
+      "main": [
+        [
+          {
+            "node": "PDF Page Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PDF Page Extract": {
+      "main": [
+        [
+          {
+            "node": "Extract PDF from File to JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "3e61abd9-5ac7-41c0-a1f7-a4ff631996b0",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "fa2fe0c1f6e4db7aaf5cc2c9fd1d1e4f2965ac43f08ba2a8a8869f910343e274"
+  },
+  "id": "JwiFE7k0iBWYJD2i",
+  "tags": [
+    {
+      "createdAt": "2025-09-28T17:00:29.239Z",
+      "updatedAt": "2025-09-28T17:00:29.239Z",
+      "id": "5xUc1a6DCXddXUya",
+      "name": "local"
+    },
+    {
+      "createdAt": "2025-09-28T17:00:29.114Z",
+      "updatedAt": "2025-09-28T17:00:29.114Z",
+      "id": "Hy6r9ea5deizzsnT",
+      "name": "windows"
+    },
+    {
+      "createdAt": "2025-09-28T17:00:29.256Z",
+      "updatedAt": "2025-09-28T17:00:29.256Z",
+      "id": "IT0c98CUNoyKfItH",
+      "name": "json"
+    },
+    {
+      "createdAt": "2025-09-28T17:00:29.260Z",
+      "updatedAt": "2025-09-28T17:00:29.260Z",
+      "id": "Msvi5DHRaeq6EbDt",
+      "name": "openrouter"
+    },
+    {
+      "createdAt": "2025-09-28T17:00:29.213Z",
+      "updatedAt": "2025-09-28T17:00:29.213Z",
+      "id": "OACZNak4EBL2MT5f",
+      "name": "stringify"
+    },
+    {
+      "createdAt": "2025-09-28T17:00:29.129Z",
+      "updatedAt": "2025-09-28T17:00:29.129Z",
+      "id": "QCQOe8CWwhZxQNms",
+      "name": "python"
+    },
+    {
+      "createdAt": "2025-09-28T17:00:29.249Z",
+      "updatedAt": "2025-09-28T17:00:29.249Z",
+      "id": "Tfc1dvPP6EHFgQD8",
+      "name": "test_mode"
+    },
+    {
+      "createdAt": "2025-09-28T17:00:29.201Z",
+      "updatedAt": "2025-09-28T17:00:29.201Z",
+      "id": "d1QVNrm8FjgHiMh3",
+      "name": "file"
+    },
+    {
+      "createdAt": "2025-09-28T17:00:29.167Z",
+      "updatedAt": "2025-09-28T17:00:29.167Z",
+      "id": "fs12HmaLXEeOTYn9",
+      "name": "folder_trigger"
+    },
+    {
+      "createdAt": "2025-09-28T17:00:29.182Z",
+      "updatedAt": "2025-09-28T17:00:29.182Z",
+      "id": "g4uTWW3NNPGrCkaH",
+      "name": "ai_agent"
+    },
+    {
+      "createdAt": "2025-09-28T17:00:29.098Z",
+      "updatedAt": "2025-09-28T17:00:29.098Z",
+      "id": "jwD8l8WjkYYbCGj8",
+      "name": "manga"
+    },
+    {
+      "createdAt": "2025-09-28T17:00:29.188Z",
+      "updatedAt": "2025-09-28T17:00:29.188Z",
+      "id": "lPVG1514j71QgVFX",
+      "name": "jinja"
+    },
+    {
+      "createdAt": "2025-09-28T17:00:29.175Z",
+      "updatedAt": "2025-09-28T17:00:29.175Z",
+      "id": "pN11JfCJnFsjwzGe",
+      "name": "translation"
+    }
+  ]
+}

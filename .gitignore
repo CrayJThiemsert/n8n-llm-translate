@@ -1,0 +1,9 @@
+# Ignore the local environment file
+.env
+
+# Ignore Docker build context files
+.dockerignore
+
+# Ignore other common files
+.DS_Store
+node_modules

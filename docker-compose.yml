@@ -1,0 +1,22 @@
+version: '3.7'
+
+services:
+  n8n:
+    build: . # <-- จุดที่แก้ไข
+    container_name: n8n-llm-translate
+    restart: unless-stopped
+    ports:
+      - "6789:5678"
+    environment:
+      - GENERIC_TIMEZONE=${GENERIC_TIMEZONE:-Asia/Bangkok} # ใช้ค่าจาก .env หรือค่า default
+    volumes:
+      # Volume สำหรับเก็บข้อมูล n8n (workflows, credentials) จะถูกสร้างอัตโนมัติ
+      - n8n_data:/home/node/.n8n
+
+      # Volume สำหรับเชื่อมไฟล์จากเครื่อง Host (Windows/Linux)
+      # ใช้ตัวแปร ${SHARED_FILES_PATH} ที่จะถูกอ่านมาจากไฟล์ .env
+      # windows sample: - d:/llm-translate:/llm-translate
+      - ${SHARED_FILES_PATH}:/shared_files
+
+volumes:
+  n8n_data:

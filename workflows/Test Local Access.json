@@ -1,0 +1,233 @@
+{
+  "name": "Test Local Access",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "29965b81-8020-4cfb-9a87-29b8d166336b",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "fileSelector": "={{ $('Workflow_Settings').first().json.source_file_path }}",
+        "options": {
+          "dataPropertyName": "data"
+        }
+      },
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1232,
+        112
+      ],
+      "id": "5d4b191a-701f-4e28-b6fe-b06d06c11c5c",
+      "name": "Read Source JSON File from Disk"
+    },
+    {
+      "parameters": {
+        "operation": "fromJson",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        112
+      ],
+      "id": "4ccf41d1-998a-462e-a98e-abd1362662f5",
+      "name": "Extract Source to JSON"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"wait_stage_step_1\": \"5\",\n  \"wait_stage_step_2\": \"10\",\n  \"wait_stage_step_3_less_or_equal_1\": \"2\",\n  \"wait_stage_step_3_greater_than_1\": \"10\",\n  \"base_directory\": \"d:\\\\\\\\llm-translate\",\n  \"output_directory\": \"d:\\\\\\\\llm-translate\\\\\\\\output_translated\",\n  \"prompting_directory\": \"d:\\\\\\\\llm-translate\\\\\\\\prompting\\\\\\\\2.universal\",\n  \"source_file_path\": \"//llm-translate//source_input//05_F240617A_HP_japanese_text.json\"\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        496,
+        0
+      ],
+      "id": "0a926bee-8a60-4a56-af3e-3d826a2851c6",
+      "name": "Workflow_Settings"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code Node to get the current date and time for Bangkok in a specific format\n\n// 1. สร้าง Date object ใหม่เพื่อรับค่า timestamp ปัจจุบัน\nconst now = new Date();\n\n// 2. ระบุ options สำหรับการจัดรูปแบบวันที่และเวลา\n//    - timeZone: 'Asia/Bangkok' คือการระบุให้ใช้เวลาของกรุงเทพฯ [1, 4]\n//    - hourCycle: 'h23' ทำให้เป็นรูปแบบ 24 ชั่วโมง (00-23)\nconst options = {\n  timeZone: 'Asia/Bangkok',\n  year: 'numeric',\n  month: '2-digit',\n  day: '2-digit',\n  hour: '2-digit',\n  minute: '2-digit',\n  second: '2-digit',\n  hourCycle: 'h23' // ใช้ h23 สำหรับ 00-23 ชั่วโมง หรือ hour12: false\n};\n\n// 3. สร้าง formatter โดยใช้ Intl.DateTimeFormat และแยกส่วนประกอบของวันที่ออกมา\n//    การใช้ 'formatToParts' เป็นวิธีที่ปลอดภัยที่สุดในการดึงค่าแต่ละส่วน\n//    โดยไม่ต้องกังวลเรื่องลำดับของวันที่/เดือนที่แตกต่างกันในแต่ละ locale\nconst formatter = new Intl.DateTimeFormat('en-US', options);\nconst parts = formatter.formatToParts(now);\n\n// 4. สร้าง Object จาก array ของ parts เพื่อให้ง่ายต่อการเข้าถึงค่า\nconst dateParts = {};\nfor (const part of parts) {\n  if (part.type !== 'literal') {\n    dateParts[part.type] = part.value;\n  }\n}\n\n// 5. ประกอบร่าง string ที่จัดรูปแบบตามที่ต้องการ 'YYYY-MM-DD HH:mm:ss'\nconst formattedDateTime = `${dateParts.year}-${dateParts.month}-${dateParts.day} ${dateParts.hour}:${dateParts.minute}:${dateParts.second}`;\n\n// 6. ส่งคืนผลลัพธ์ในโครงสร้างมาตรฐานของ n8n\n//    ผลลัพธ์จะไปแสดงใน Node ถัดไปภายใต้ key 'formattedDateTime'\nreturn [\n  {\n    json: {\n      formattedDateTime: formattedDateTime,\n      bkkTimeZone: 'Asia/Bangkok' // เพิ่มข้อมูล time zone ที่ใช้\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        304,
+        0
+      ],
+      "id": "1c13c330-3832-4555-95e5-1657baf372e8",
+      "name": "Start Job Time"
+    },
+    {
+      "parameters": {
+        "jsCode": "// รับข้อมูลจาก Node ก่อนหน้า\nconst items = $input.all();\n\n// ดึงค่า file path จาก item แรก\nconst filePath = items[0].json.source_file_path;\n\nlet fileType = null;\n\n// หาตำแหน่งของจุด \".\" ตัวสุดท้ายในชื่อไฟล์\nconst lastDotIndex = filePath.lastIndexOf('.');\n\n// ตรวจสอบว่ามีจุดในชื่อไฟล์หรือไม่ และไม่ใช่ตัวอักษรแรก (เช่นไฟล์ .env)\nif (lastDotIndex > 0) {\n  // ดึงส่วนขยายไฟล์ (นามสกุล) ตั้งแต่จุดสุดท้ายเป็นต้นไป\n  // และแปลงเป็นตัวพิมพ์เล็กทั้งหมดเพื่อการเปรียบเทียบที่แม่นยำ\n  const fileExtension = filePath.slice(lastDotIndex).toLowerCase();\n\n  // ตรวจสอบนามสกุลของไฟล์\n  if (fileExtension === '.pdf') {\n    fileType = 'pdf';\n  } else if (fileExtension === '.json') {\n    fileType = 'indd';\n  }\n}\n\n// ส่งคืนผลลัพธ์\nreturn [{\n  json: {\n    // ...items[0].json, // ส่งต่อข้อมูลเดิมทั้งหมดไปด้วย\n    file_type: fileType // เพิ่ม key ใหม่เข้าไป\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        736,
+        0
+      ],
+      "id": "d3114fc3-2393-4d73-bac0-15d98628b3a6",
+      "name": "Check Source File Type"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.file_type }}",
+                    "rightValue": "pdf",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "048cc283-6aa0-4ff1-bbd1-925dab65e300"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "pdf"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "389f546e-26e3-47ea-9d5d-00e95b703819",
+                    "leftValue": "={{ $json.file_type }}",
+                    "rightValue": "indd",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "indd"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        960,
+        0
+      ],
+      "id": "fba7bddd-6b9b-4542-b6ab-0763136129e1",
+      "name": "Switch - Step 1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Start Job Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Source JSON File from Disk": {
+      "main": [
+        [
+          {
+            "node": "Extract Source to JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Workflow_Settings": {
+      "main": [
+        [
+          {
+            "node": "Check Source File Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Job Time": {
+      "main": [
+        [
+          {
+            "node": "Workflow_Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Source File Type": {
+      "main": [
+        [
+          {
+            "node": "Switch - Step 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch - Step 1": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Read Source JSON File from Disk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "2992e578-6171-4bc6-b2bc-ff33e08e1450",
+  "meta": {
+    "instanceId": "fa2fe0c1f6e4db7aaf5cc2c9fd1d1e4f2965ac43f08ba2a8a8869f910343e274"
+  },
+  "id": "8gVhcQDhYyubR8p5",
+  "tags": []
+}

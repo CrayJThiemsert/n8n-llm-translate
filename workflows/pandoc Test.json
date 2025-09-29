@@ -1,0 +1,53 @@
+{
+  "name": "pandoc Test",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "97cb5fc7-0cab-4469-a032-b7a040d2b85c",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "command": "pandoc --version"
+      },
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        208,
+        0
+      ],
+      "id": "81f09590-11bc-4bd6-99c9-d6caeb7321eb",
+      "name": "Execute Command"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Execute Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "24c0b89f-842c-4d74-9f1b-ccfe9bd7eac7",
+  "meta": {
+    "instanceId": "fa2fe0c1f6e4db7aaf5cc2c9fd1d1e4f2965ac43f08ba2a8a8869f910343e274"
+  },
+  "id": "GzV3PvsVGOgfegTP",
+  "tags": []
+}
